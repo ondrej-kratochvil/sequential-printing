@@ -9,24 +9,97 @@
         "y": 180,
         "z": 180,
         "posun_zprava": 1,
-        "Xr": 12,
-        "Xl": 36.5,
-        "Yr": 15.5,
-        "Yl": 15.5,
+        "Xr": 3.5,
+        "Xl": 33.5,
+        "Yr": 4,
+        "Yl": 6.5,
         "vodici_tyce_Z": 21,
-        "vodici_tyce_Y": 17.4
+        "vodici_tyce_Y": 17.4,
+        "head_steps": [
+          {
+            "z": 0,
+            "Xl": 33.5,
+            "Xr": 3.5,
+            "Yl": 6.5,
+            "Yr": 4
+          },
+          {
+            "z": 3,
+            "Xl": 33.5,
+            "Xr": 3.5,
+            "Yl": 15,
+            "Yr": 4
+          },
+          {
+            "z": 5,
+            "Xl": 33.5,
+            "Xr": 14,
+            "Yl": 25,
+            "Yr": 6.5
+          },
+          {
+            "z": 6.5,
+            "Xl": 34.5,
+            "Xr": 14,
+            "Yl": 27,
+            "Yr": 25.5
+          },
+          {
+            "z": 9.5,
+            "Xl": 34.5,
+            "Xr": 14,
+            "Yl": 27.5,
+            "Yr": 41
+          },
+          {
+            "z": 12,
+            "Xl": 39,
+            "Xr": 14,
+            "Yl": 28.5,
+            "Yr": 41
+          },
+          {
+            "z": 13.5,
+            "Xl": 39,
+            "Xr": 14,
+            "Yl": 29.5,
+            "Yr": 55
+          },
+          {
+            "z": 17,
+            "Xl": 39,
+            "Xr": 14,
+            "Yl": 29.5,
+            "Yr": 66
+          },
+          {
+            "z": 20.5,
+            "Xl": 39,
+            "Xr": 14,
+            "Yl": 29.5,
+            "Yr": 72.5
+          },
+          {
+            "z": 24,
+            "Xl": 39,
+            "Xr": 14,
+            "Yl": 29.5,
+            "Yr": 85
+          }
+        ]
       },
       "zdroje": {
         "x": "Tisková plocha 180 × 180 × 180 mm podle technických parametrů Prusa MINI+ (prusa3d.com); totéž je i v dosavadní výchozí tiskárně aplikace.",
         "y": "Viz x.",
         "z": "Viz x.",
         "posun_zprava": "Změřeno autorem aplikace (objekt zcela vpravo má deformovanou stěnu), dosavadní výchozí hodnota.",
-        "Xr": "Změřeno autorem aplikace na vlastní Prusa MINI (vzdálenost trysky od pravé hrany hlavy), dosavadní výchozí hodnota.",
-        "Xl": "Změřeno autorem aplikace (tryska - levá hrana hlavy), dosavadní výchozí hodnota.",
-        "Yr": "Změřeno autorem aplikace (tryska - zadní hrana hlavy), dosavadní výchozí hodnota.",
-        "Yl": "Změřeno autorem aplikace (tryska - přední hrana hlavy), dosavadní výchozí hodnota.",
+        "Xr": "Základ = schod z = 0 profilu hlavy (viz head_steps). Dřívější vlastní měření autora: Xl 36,5, Xr 12, Yl a Yr 15,5 (Yl a Yr od výšky asi 5 mm nestačí).",
+        "Xl": "Základ = schod z = 0 profilu hlavy (viz head_steps). Dřívější vlastní měření autora: Xl 36,5, Xr 12, Yl a Yr 15,5 (Yl a Yr od výšky asi 5 mm nestačí).",
+        "Yr": "Základ = schod z = 0 profilu hlavy (viz head_steps). Dřívější vlastní měření autora: Xl 36,5, Xr 12, Yl a Yr 15,5 (Yl a Yr od výšky asi 5 mm nestačí).",
+        "Yl": "Základ = schod z = 0 profilu hlavy (viz head_steps). Dřívější vlastní měření autora: Xl 36,5, Xr 12, Yl a Yr 15,5 (Yl a Yr od výšky asi 5 mm nestačí).",
         "vodici_tyce_Z": "Změřeno autorem aplikace (výška vodicích tyčí osy X nad tryskou), dosavadní výchozí hodnota.",
-        "vodici_tyce_Y": "Změřeno autorem aplikace (vzdálenost vodicích tyčí od trysky v ose Y), dosavadní výchozí hodnota."
+        "vodici_tyce_Y": "Změřeno autorem aplikace (vzdálenost vodicích tyčí od trysky v ose Y), dosavadní výchozí hodnota.",
+        "head_steps": "Oficiální model hlavy MINI z PrusaSliceru 2.9 (resources/data/printer_gantries/prusa3d_mini_gantry.stl, používá ho chytré rozmístění pro tisk po objektech), řezy po 0,25 mm, obálka do výšky zaokrouhlená nahoru na 0,5 mm, schod vždy na nižší výšce (bezpečná strana). Postup a skript: Documents/OpenSCAD/mini-hlava (prusaslicer_profil.py). Potvrzuje i komunitní sestava MINI z GrabCADu. Převzato 28. 11. 2026."
       }
     }
   }

@@ -121,7 +121,7 @@ Jak přidat tiskárnu:
 
 **S DB** se k předvolbám ze souboru přidají schválené tiskárny z DB s id `db_<číslo>` (viz [Tiskárny v DB](#tiskárny-v-db)); výchozí předvolba je vždy ze souboru a id předvolby v souboru nesmí začínat `db_`.
 
-Kde se volí: UI (výběr „Tiskárna“ v Nastavení, GET `tiskarna=<id>`, sdílený odkaz, export/import), CLI a API (`"tiskarna": "<id>"` v kořeni vstupu, nebo `"printer": "<id>"` místo objektu). Vlastní hodnoty v objektu `printer` přepíšou hodnoty předvolby (bez `tiskarna` přepisují výchozí MINI, jako dřív). Neznámá předvolba je chyba: CLI exit code 1, API v1 HTTP 404 `neznama_tiskarna` (viz [Formát chyb](#formát-chyb)), `index.php?format=json` `{"error": ...}`, UI hláška místo výpočtu. Seznam předvoleb vrací `GET /api/v1/printers.php` (bez API klíče).
+Kde se volí: UI (výběr „Tiskárna“ v Nastavení, GET `tiskarna=<id>`, sdílený odkaz, export/import), CLI a API (`"tiskarna": "<id>"` v kořeni vstupu, nebo `"printer": "<id>"` místo objektu). Vlastní hodnoty v objektu `printer` přepíšou hodnoty předvolby (bez `tiskarna` přepisují výchozí MINI, jako dřív). Kdo zadá vlastní rozměry hlavy (`Xl`, `Xr`, `Yl`, `Yr`) bez vlastních `head_steps`, dostane hlavu s těmi rozměry: profil hlavy po výškách z předvolby se zahodí (`PredvolbyTiskaren::prepis`), jinak by ho kalkulátor použil a vlastní rozměry tiše ignoroval. Neznámá předvolba je chyba: CLI exit code 1, API v1 HTTP 404 `neznama_tiskarna` (viz [Formát chyb](#formát-chyb)), `index.php?format=json` `{"error": ...}`, UI hláška místo výpočtu. Seznam předvoleb vrací `GET /api/v1/printers.php` (bez API klíče).
 
 Rozměry objektu v tabulce UI mají mez (`max`) podle vybrané tiskárny: x = šířka plochy po korekci `posun_zprava`, y a z = plocha (u Prusa MINI 179 / 180 / 180 mm), s povolenou rotací (u objektu nebo všem) x i y do většího z rozměrů. Mez se přepočítá při změně tiskárny nebo rotace a hlídá ji inline validace (JS). Na serveru stejné meze bere validace vstupu CLI a API v1 (`src/VstupVypoctu.php`, rozměr nad mez = chyba 400 u pole); UI objekt nad mez nespočítá a ukážou ho v `limit` s důvodem `rozmer`.
 
@@ -147,7 +147,7 @@ Vstup:
 ```
 
 - `objekty` je povinné pole; `instances.d` je celé číslo ≥ 1 nebo `"max"` (bez `instances` = 1 kus); `nazev` je volitelný text a propíše se do `pozice`, `objekty` a `limit` ve výstupu (oříznutý na 60 znaků); `rotace` (`true`/`false`) povolí otočení o 90° (viz [Rotace o 90°](#rotace-o-90)).
-- `options`, `tiskarna` a `printer` jsou volitelné, chybějící hodnoty = výchozí jako v UI (předvolba Prusa MINI z `config/tiskarny.json`: x/y/z 180, posun_zprava 1, Xr 12, Xl 36.5, Yr 15.5, Yl 15.5, vodici_tyce_Z 21, vodici_tyce_Y 17.4). `tiskarna` je id předvolby (viz [Předvolby tiskáren](#předvolby-tiskáren)); `printer` je objekt s vlastními hodnotami (přepíšou předvolbu, může mít i `head_steps`), nebo místo objektu id předvolby. `options.vice_podlozek` (`true`/`false`) a `options.max_podlozek` (1 až 20) viz [Více podložek](#více-podložek).
+- `options`, `tiskarna` a `printer` jsou volitelné, chybějící hodnoty = výchozí jako v UI (předvolba Prusa MINI z `config/tiskarny.json`: x/y/z 180, posun_zprava 1, vodici_tyce_Z 21, vodici_tyce_Y 17.4 a profil hlavy po výškách, viz [Profil hlavy MINI](#profil-hlavy-mini)). `tiskarna` je id předvolby (viz [Předvolby tiskáren](#předvolby-tiskáren)); `printer` je objekt s vlastními hodnotami (přepíšou předvolbu, může mít i `head_steps`), nebo místo objektu id předvolby. `options.vice_podlozek` (`true`/`false`) a `options.max_podlozek` (1 až 20) viz [Více podložek](#více-podložek).
 - Výstup (stdout, JSON): stejné klíče jako `api/v1/arrange.php` - `positions`, `pozice`, `pocet_instanci`, `pocet_podlozek`, `objekty`, `printer`, `kontrola_kolizi`, `limit`, `otocene_objekty`, `podlozky`.
 - Exit code: `0` = OK, `1` = chybný vstup, včetně neznámé předvolby tiskárny (na stdout `{"error": "...", "chyby": [...]}`, hlášky i na stderr), `2` = výsledek obsahuje kolizi (`kontrola_kolizi.ok = false`; výpočet se tomu snaží zabránit, viz níže).
 - Validace vstupu je stejná jako v API v1 (`src/VstupVypoctu.php`): najde všechny chyby najednou. `error` je text se všemi zprávami oddělenými `; ` (jako dřív, jen může být zpráv víc), `chyby` je seznam `{"pole": "objekty[0].x", "zprava": "..."}` stejný jako `details.chyby` v API v1 (u neznámé předvolby chybí).
@@ -471,10 +471,27 @@ Profil hlavy = „od výšky z platí rozměry hlavy Xl / Xr / Yl / Yr“, z se 
 **Co s tím dělá výpočet:**
 
 1. **Kontrola kolizí** (`CollisionChecker`) bere obálku do výšky **dřív vytištěného** kusu. Najde-li kolizi, výpočet kus posune nebo vynechá (viz [Kontrola kolizí](#kontrola-kolizí)), takže výsledek je bez kolize.
-2. **Rozmístění** (`getHeadForHeight($oz)`) bere obálku do výšky **právě umisťovaného** objektu: mezera v řadě (`Xl` / `Xr`), posun další řady (`Yr`) i odsunutí řady kvůli hlavě (`minPosunYForHeadClearance`). Kusy se tisknou podle výšky vzestupně, takže každý dřív vytištěný kus je nejvýš stejně vysoký a obálka do výšky umisťovaného kusu je aspoň tak velká jako obálka, se kterou kontrola počítá pro kterýkoli dřívější kus. Rozmístění tedy nikdy nepočítá s menší hlavou než kontrola (zbytek, např. hlava přes celou šířku kusu, dorovná kontrola posunem).
+2. **Rozmístění** (`getHeadForHeight($oz)`) bere obálku do výšky **právě umisťovaného** objektu: mezera v řadě (`Xl` / `Xr`), posun další řady (strana hlavy nad dřívější řadou: `Yl` při tisku zepředu dozadu, `Yr` zezadu dopředu; do 28. 11. 2026 vždy `Yr`, což vadilo jen při `Yl` ≠ `Yr`) i odsunutí řady kvůli hlavě (`minPosunYForHeadClearance`). Kusy se tisknou podle výšky vzestupně, takže každý dřív vytištěný kus je nejvýš stejně vysoký a obálka do výšky umisťovaného kusu je aspoň tak velká jako obálka, se kterou kontrola počítá pro kterýkoli dřívější kus. Rozmístění tedy nikdy nepočítá s menší hlavou než kontrola (zbytek, např. hlava přes celou šířku kusu, dorovná kontrola posunem).
 3. **Směr tisku** (`smer_X`, `smer_Y`) se určí z obálky do výšky **nejvyššího** objektu vstupu (`SequentialPrintCalculator::vypocitejRozlozeni`).
 4. **Vizualizace** kreslí hlavu s obálkou do výšky vybraného kusu (jako bod 2; prohlížeč dostane schody už převedené na obálku).
 
 **Měření:** zadej **skutečné rozměry** každé části hlavy, i když je hlava dole širší než nahoře (např. ventilátor u trysky širší než vozík). Obálku počítá aplikace sama, ručně ji zadávat nemusíš; formulář tiskárny ani stránka schvalování proto na profil, který se nahoru zužuje, neupozorňují.
 
-Jak změřit profil (např. Prusa MINI): hlavu sjeď na Z = 0 (tryska na podložce), u každé výšky, kde se mění tvar hlavy (blok trysky, ventilátor, vozík), změř vzdálenost trysky od levé, pravé, přední a zadní hrany hlavy v té výšce (obálku dopočítá aplikace). Základ (od 0) jsou hodnoty u trysky. Pak tiskárnu ulož jako kopii předvolby MINI se schody, ověř vizualizací a zkušebním tiskem a teprve potom navrhni ke zveřejnění; změřené hodnoty MINI v `config/tiskarny.json` zůstávají beze změny.
+Jak změřit profil (např. Prusa MINI): hlavu sjeď na Z = 0 (tryska na podložce), u každé výšky, kde se mění tvar hlavy (blok trysky, ventilátor, vozík), změř vzdálenost trysky od levé, pravé, přední a zadní hrany hlavy v té výšce (obálku dopočítá aplikace). Základ (od 0) jsou hodnoty u trysky. Pak tiskárnu ulož jako kopii předvolby MINI se schody, ověř vizualizací a zkušebním tiskem a teprve potom navrhni ke zveřejnění.
+
+### Profil hlavy MINI
+
+Od 28. 11. 2026 má předvolba `prusa_mini` profil hlavy po výškách z oficiálního modelu hlavy MINI, který má PrusaSlicer pro chytré rozmístění při tisku po objektech (`resources/data/printer_gantries/prusa3d_mini_gantry.stl`, PrusaSlicer 2.9). Model je rozřezaný po 0,25 mm, obálka do výšky zaokrouhlená nahoru na 0,5 mm a schod je vždy na nižší výšce (bezpečná strana). Vodicí tyče zůstávají změřené autorem (21 mm nad tryskou, 17,4 mm za ní; v modelu 24,1 a 16,9).
+
+| Od výšky z | Xl | Xr | Yl | Yr | Co přibude |
+|---|---|---|---|---|---|
+| 0 | 33,5 | 3,5 | 6,5 | 4 | tryska, MINDA vlevo |
+| 3 | 33,5 | 3,5 | 15 | 4 | topný blok |
+| 5 | 33,5 | 14 | 25 | 6,5 | ofuk, chladič |
+| 6,5 | 34,5 | 14 | 27 | 25,5 | spodek vozíku X |
+| 9,5 | 34,5 | 14 | 27,5 | 41 | vozík X vzadu |
+| 12 | 39 | 14 | 28,5 | 41 | držák MINDA |
+| 13,5 / 17 / 20,5 | 39 | 14 | 29,5 | 55 / 66 / 72,5 | ventilátor 5015 vzadu (šikmo) |
+| 24 | 39 | 14 | 29,5 | 85 | ventilátor 5015 |
+
+Dřívější hodnoty bez schodů (Xl 36,5, Xr 12, Yl a Yr 15,5, vlastní měření) sedí vlevo a vpravo, ale vpředu a vzadu od výšky asi 5 mm nestačí. Nízké kusy se teď vejdou hustěji, vyšší řidčeji. Postup, skripty a porovnání s komunitní sestavou MINI z GrabCADu: `Documents/OpenSCAD/mini-hlava` (mimo repo).

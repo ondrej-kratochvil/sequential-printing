@@ -314,7 +314,7 @@ if (!$maZip) {
 
     // Rotace o 90° (kvádry bez modelu): lišta 15×100×50 se otočí, v exportu je otočená kolem Z.
     $lista = ['x' => 15, 'y' => 100, 'z' => 50, 'instances' => ['d' => 'max'], 'rotace' => true, 'nazev' => 'lišta'];
-    $overeno = VstupVypoctu::over(['objekty' => [$lista]]);
+    $overeno = VstupVypoctu::over(['objekty' => [$lista], 'printer' => MINI_BEZ_SCHODU]);
     $vysledek = Api::vypocet($overeno);
     assertSame([6, [0]], [$vysledek['pocet_instanci'], $vysledek['otocene_objekty']], 'Export rotace: 6 otočených lišt');
     $e = $nactiExport(Export3mf::zVysledku($vysledek, $overeno['objekty'])['obsah']);
