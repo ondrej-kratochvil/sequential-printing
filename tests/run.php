@@ -14,6 +14,10 @@ if (PHP_SAPI !== 'cli') header('Content-Type: text/plain; charset=UTF-8');
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'SequentialPrintCalculator.php';
 
+// Hlava bez schodů s dřívějšími změřenými rozměry MINI. Scénáře s konkrétními čísly vznikly na ní;
+// výchozí předvolba MINI má od 28. 11. 2026 profil hlavy po výškách z PrusaSliceru (testy níž, „Předvolba MINI: profil hlavy“).
+const MINI_BEZ_SCHODU = ["x" => 180, "y" => 180, "z" => 180, "posun_zprava" => 1, "Xr" => 12, "Xl" => 36.5, "Yr" => 15.5, "Yl" => 15.5, "vodici_tyce_Z" => 21, "vodici_tyce_Y" => 17.4];
+
 function fail(string $message): void {
     echo "FAIL: {$message}\n";
     if (PHP_SAPI !== 'cli') http_response_code(500);
@@ -199,10 +203,10 @@ if (PHP_SAPI === 'cli') {
     // Regresní scénáře: oba směry tisku v X i Y, vysoké objekty nad vodicími tyčemi, mix rozměrů, „max“.
     $tiskarny = [
         "MINI (Xl>Xr, Yl=Yr)" => [SequentialPrintCalculator::vychoziTiskarna(), "zprava_doleva", "zepredu_dozadu"],
-        "Xl<Xr" => [array_merge(SequentialPrintCalculator::vychoziTiskarna(), ["Xl" => 12, "Xr" => 36.5]), "zleva_doprava", "zepredu_dozadu"],
-        "Yl<Yr" => [array_merge(SequentialPrintCalculator::vychoziTiskarna(), ["Yl" => 10, "Yr" => 30]), "zprava_doleva", "zepredu_dozadu"],
-        "Yl>Yr" => [array_merge(SequentialPrintCalculator::vychoziTiskarna(), ["Yl" => 30, "Yr" => 10]), "zprava_doleva", "zezadu_dopredu"],
-        "Xl<Xr, Yl>Yr" => [array_merge(SequentialPrintCalculator::vychoziTiskarna(), ["Xl" => 12, "Xr" => 36.5, "Yl" => 30, "Yr" => 10]), "zleva_doprava", "zezadu_dopredu"],
+        "Xl<Xr" => [PredvolbyTiskaren::prepis(SequentialPrintCalculator::vychoziTiskarna(), ["Xl" => 12, "Xr" => 36.5, "Yl" => 15.5, "Yr" => 15.5]), "zleva_doprava", "zepredu_dozadu"],
+        "Yl<Yr" => [PredvolbyTiskaren::prepis(SequentialPrintCalculator::vychoziTiskarna(), ["Yl" => 10, "Yr" => 30]), "zprava_doleva", "zepredu_dozadu"],
+        "Yl>Yr" => [PredvolbyTiskaren::prepis(SequentialPrintCalculator::vychoziTiskarna(), ["Yl" => 30, "Yr" => 10]), "zprava_doleva", "zezadu_dopredu"],
+        "Xl<Xr, Yl>Yr" => [PredvolbyTiskaren::prepis(SequentialPrintCalculator::vychoziTiskarna(), ["Xl" => 12, "Xr" => 36.5, "Yl" => 30, "Yr" => 10]), "zleva_doprava", "zezadu_dopredu"],
     ];
     $sadyObjektu = [
         "vysoké nad tyčemi" => [["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3]]],
@@ -253,7 +257,7 @@ if (PHP_SAPI === 'cli') {
 
     // Dřív kolizní případ (odhalený kontrolou): 3× 50×50×100 jen s rozprostřením po celé podložce.
     // Hlava při tisku 3. kusu (od jeho levé hrany − Xl) zasahovala do 2. kusu o 24,5 mm; kus se teď posune v Y.
-    $res = (new SequentialPrintCalculator([], ["rozprostrit_instance_po_cele_podlozce" => true, "rozprostrit_instance_v_ose_x" => false, "rozprostrit_instance_v_ose_y" => false]))
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["rozprostrit_instance_po_cele_podlozce" => true, "rozprostrit_instance_v_ose_x" => false, "rozprostrit_instance_v_ose_y" => false]))
         ->calculate([["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3]]]);
     assertSame(3, $res["pocet_instanci"], "Opravený případ: počet instancí zůstane");
     assertSame(true, $res["kontrola_kolizi"]["ok"], "Opravený případ: bez kolize");
@@ -263,7 +267,7 @@ if (PHP_SAPI === 'cli') {
     ok("Kolizní rozmístění kalkulátor opraví (posun v ose Y) a nahlásí původní konflikt.");
 
     // Checker sám: ručně sestavené rozmístění (MINI: tisk zprava doleva, zepředu dozadu).
-    $mini = (new SequentialPrintCalculator([], []))->calculate([["x" => 10, "y" => 10, "z" => 10]])["printer"];
+    $mini = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 10, "y" => 10, "z" => 10]])["printer"];
     $checker = new CollisionChecker($mini);
     $kus = function (int $poradi, float $levy, float $predni, float $x, float $y, float $z): array {
         return ["poradi" => $poradi, "objekt" => 0, "instance" => $poradi, "X" => $levy + $x / 2, "Y" => $predni + $y / 2, "x" => $x, "y" => $y, "z" => $z];
@@ -453,7 +457,7 @@ if (PHP_SAPI === 'cli') {
     ok("CLI bin/arrange.php: výstup, exit kódy 0/1, vstup ze stdin i ze souboru.");
 
     // --- Název objektu (nazev) ---
-    $res = (new SequentialPrintCalculator([], []))->calculate([
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([
         ["x" => 30, "y" => 30, "z" => 10, "instances" => ["d" => 2], "nazev" => "  Krabička\tmalá  "],
         ["x" => 20, "y" => 20, "z" => 10, "instances" => ["d" => 1], "nazev" => str_repeat("ž", 80)],
         ["x" => 20, "y" => 20, "z" => 5, "instances" => ["d" => 1], "nazev" => ["pole"]],
@@ -469,8 +473,8 @@ if (PHP_SAPI === 'cli') {
     $api = SequentialPrintCalculator::vystupApi($res);
     assertSame("Krabička malá", $api["objekty"][0]["nazev"], "Název ve výstupu API");
     // Bez názvu: stejné pozice jako dřív (kalkulátor funguje beze změny).
-    $sNazvem = (new SequentialPrintCalculator([], []))->calculate([["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3], "nazev" => "x"]]);
-    $bezNazvu = (new SequentialPrintCalculator([], []))->calculate([["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3]]]);
+    $sNazvem = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3], "nazev" => "x"]]);
+    $bezNazvu = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3]]]);
     assertSame($bezNazvu["datova_veta_pole"], $sNazvem["datova_veta_pole"], "Název nemění výpočet");
     ok("Název objektu projde do pozice, objekty i API (oříznutý, max 60 znaků).");
 
@@ -544,8 +548,8 @@ if (PHP_SAPI === 'cli') {
 
     // Stejné nízké kusy: po řadách mají v řadě stejné Y, po instancích je řada schodovitá; obojí využije celou podložku.
     $sada = [["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 6]]];
-    $poRadach = (new SequentialPrintCalculator([], ["rozprostreni_y_rezim" => "po_radach"]))->calculate($sada);
-    $poInstancich = (new SequentialPrintCalculator([], []))->calculate($sada);
+    $poRadach = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["rozprostreni_y_rezim" => "po_radach"]))->calculate($sada);
+    $poInstancich = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate($sada);
     assertSame(6, $poRadach["pocet_instanci"], "Po řadách: 6 instancí");
     $yRady = [];
     foreach ($poRadach["pozice"] as $p) $yRady[$p["rada"]][] = $p["Y"];
@@ -555,15 +559,15 @@ if (PHP_SAPI === 'cli') {
     assertNear(155.0, $yRady[2][0], 0.01, "Po řadách: poslední řada u zadní hrany (180 − 25)");
     $yPrvniRady = array_values(array_map(function ($p) { return $p["Y"]; }, array_filter($poInstancich["pozice"], function ($p) { return $p["rada"] === 1; })));
     assertTrue(count(array_unique($yPrvniRady)) > 1, "Po instancích: 1. řada je schodovitá (kompatibilní výchozí chování)");
-    assertSame("po_instancich", (new SequentialPrintCalculator([], ["rozprostreni_y_rezim" => "nesmysl"]))->calculate($sada)["options"]["rozprostreni_y_rezim"], "Neznámý režim = výchozí");
+    assertSame("po_instancich", (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["rozprostreni_y_rezim" => "nesmysl"]))->calculate($sada)["options"]["rozprostreni_y_rezim"], "Neznámý režim = výchozí");
     ok("Rozprostření po řadách: celá řada o stejný krok, zbytek místa mezi řadami.");
 
     // --- Důvod limitu (ROADMAP C1 7.b) ---
-    $res = (new SequentialPrintCalculator([], []))->calculate([["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 6]]]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 6]]]);
     assertSame([], $res["limit"], "Limit: vše se vešlo = prázdné pole");
     assertSame([], SequentialPrintCalculator::vystupApi($res)["limit"], "Limit ve výstupu API");
 
-    $res = (new SequentialPrintCalculator([], []))->calculate([
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([
         ["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 20], "nazev" => "dlaždice"],
         ["x" => 15, "y" => 15, "z" => 5, "instances" => ["d" => 4]],
         ["x" => 300, "y" => 20, "z" => 10, "instances" => ["d" => "max"]],
@@ -572,7 +576,7 @@ if (PHP_SAPI === 'cli') {
     $limitPodleObjektu = array_column($res["limit"], null, "objekt");
     assertSame([0, 1, 2, 3], array_keys($limitPodleObjektu), "Limit: objekty, které se nevešly");
     assertSame(["max", 0], [$limitPodleObjektu[3]["pozadovano"], $limitPodleObjektu[3]["umisteno"]], "Limit: max se uvádí, jen když se nevešel ani jeden kus");
-    $maxOk = (new SequentialPrintCalculator([], []))->calculate([["x" => 20, "y" => 20, "z" => 10, "instances" => ["d" => "max"]]]);
+    $maxOk = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 20, "y" => 20, "z" => 10, "instances" => ["d" => "max"]]]);
     assertSame([], $maxOk["limit"], "Limit: max s umístěnými kusy se neuvádí");
     assertSame(20, $limitPodleObjektu[0]["pozadovano"], "Limit: požadováno");
     assertSame($res["objekty"][0]["instances"]["r"], $limitPodleObjektu[0]["umisteno"], "Limit: umístěno = instances[r]");
@@ -592,9 +596,9 @@ if (PHP_SAPI === 'cli') {
     $dva = function (float $x, float $y, float $z, int $d): array {
         return [["x" => $x, "y" => $y, "z" => $z, "instances" => ["d" => $d]], ["x" => 15, "y" => 15, "z" => $z / 2, "instances" => ["d" => 4]]];
     };
-    assertSame("hlava", $limitVysledku([], [], $dva(20, 60, 30, 6))["duvod"] ?? null, "Limit: zabrání hlava");
-    assertSame("tyce", $limitVysledku([], ["rozprostrit_instance_po_cele_podlozce" => false], $dva(20, 60, 30, 6))["duvod"] ?? null, "Limit: zabrání vodicí tyče");
-    $kolize = $limitVysledku(["Yl" => 30, "Yr" => 10], [], $dva(35, 40, 30, 6));
+    assertSame("hlava", $limitVysledku(MINI_BEZ_SCHODU, [], $dva(20, 60, 30, 6))["duvod"] ?? null, "Limit: zabrání hlava");
+    assertSame("tyce", $limitVysledku(MINI_BEZ_SCHODU, ["rozprostrit_instance_po_cele_podlozce" => false], $dva(20, 60, 30, 6))["duvod"] ?? null, "Limit: zabrání vodicí tyče");
+    $kolize = $limitVysledku(array_merge(MINI_BEZ_SCHODU, ["Yl" => 30, "Yr" => 10]), [], $dva(35, 40, 30, 6));
     assertSame("kolize", $kolize["duvod"] ?? null, "Limit: kus vynechán kontrolou kolizí");
     assertTrue(strpos($kolize["popis"], "kontrola kolizí vynechala 1 kus") !== false, "Limit: popis vynechaného kusu");
     ok("Důvod limitu: objekt, požadováno/umístěno a důvod (místo v Y, přednost objektu, rozměr, hlava, tyče, kolize).");
@@ -611,8 +615,8 @@ if (PHP_SAPI === 'cli') {
 
     // a) Rotace přidá instance: dlouhý úzký vysoký kus (přes vodicí tyče se hloubka v Y nevyplatí).
     $lista = ["x" => 15, "y" => 100, "z" => 50, "instances" => ["d" => "max"], "nazev" => "lišta"];
-    $bez = (new SequentialPrintCalculator([], []))->calculate([$lista]);
-    $res = (new SequentialPrintCalculator([], []))->calculate([$lista + ["rotace" => true]]);
+    $bez = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([$lista]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([$lista + ["rotace" => true]]);
     assertSame(1, $bez["pocet_instanci"], "Rotace: bez otočení 1 kus");
     assertSame(6, $res["pocet_instanci"], "Rotace: otočená lišta 6 kusů");
     assertSame([0], $res["otocene_objekty"], "Rotace: otocene_objekty");
@@ -621,26 +625,26 @@ if (PHP_SAPI === 'cli') {
     assertSame([0], SequentialPrintCalculator::vystupApi($res)["otocene_objekty"], "Rotace: otocene_objekty ve výstupu API");
     $bezKolize($res, "Rotace pomůže");
     // Globální přepínač: totéž bez volby u objektu.
-    $vsem = (new SequentialPrintCalculator([], ["povolit_rotaci_vsem" => true]))->calculate([$lista]);
+    $vsem = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["povolit_rotaci_vsem" => true]))->calculate([$lista]);
     assertSame([6, [0]], [$vsem["pocet_instanci"], $vsem["otocene_objekty"]], "Rotace: povolit_rotaci_vsem");
     // Přesný počet: limit u otočeného objektu to řekne.
-    $res = (new SequentialPrintCalculator([], []))->calculate([["x" => 15, "y" => 100, "z" => 50, "instances" => ["d" => 10], "rotace" => true]]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([["x" => 15, "y" => 100, "z" => 50, "instances" => ["d" => 10], "rotace" => true]]);
     assertTrue(strpos($res["limit"][0]["popis"] ?? "", "Objekt 1 otočený o 90°: umístěno 6 z 10") === 0, "Rotace: popis limitu u otočeného objektu");
 
     // b) Rotace nepomůže: nízký úzký kus se víc vejde neotočený (8 proti 7) => zůstane neotočený, stejně jako bez volby.
     $uzky = ["x" => 10, "y" => 100, "z" => 10, "instances" => ["d" => "max"]];
-    $bez = (new SequentialPrintCalculator([], []))->calculate([$uzky]);
-    $res = (new SequentialPrintCalculator([], []))->calculate([$uzky + ["rotace" => true]]);
+    $bez = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([$uzky]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([$uzky + ["rotace" => true]]);
     assertSame([8, 8], [$bez["pocet_instanci"], $res["pocet_instanci"]], "Rotace nepomůže: počet");
     assertSame([[], [false]], [$res["otocene_objekty"], $otocenePozice($res)], "Rotace nepomůže: nic otočeno");
     assertSame($bez["pozice"], $res["pozice"], "Rotace nepomůže: stejné pozice jako bez rotace");
     $bezKolize($res, "Rotace nepomůže");
     // Vešlo se vše (rotace nemůže nic zlepšit) a čtvercový půdorys: beze změny.
-    $res = (new SequentialPrintCalculator([], ["povolit_rotaci_vsem" => true]))->calculate([["x" => 20, "y" => 40, "z" => 10, "instances" => ["d" => 2]], ["x" => 30, "y" => 30, "z" => 10, "instances" => ["d" => 2]]]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["povolit_rotaci_vsem" => true]))->calculate([["x" => 20, "y" => 40, "z" => 10, "instances" => ["d" => 2]], ["x" => 30, "y" => 30, "z" => 10, "instances" => ["d" => 2]]]);
     assertSame([4, []], [$res["pocet_instanci"], $res["otocene_objekty"]], "Rotace: vše se vešlo = nic neotočeno");
 
     // c) Více objektů: otáčí se jen objekty s povolenou rotací; otoceno ze vstupu se nepřebírá.
-    $res = (new SequentialPrintCalculator([], []))->calculate([$lista + ["rotace" => "1"], ["x" => 15, "y" => 90, "z" => 40, "instances" => ["d" => 3], "otoceno" => true]]);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate([$lista + ["rotace" => "1"], ["x" => 15, "y" => 90, "z" => 40, "instances" => ["d" => 3], "otoceno" => true]]);
     assertSame([0], $res["otocene_objekty"], "Rotace: jen povolený objekt");
     foreach ($res["pozice"] as $p) assertSame($p["objekt"] === 0, $p["otoceno"], "Rotace: otoceno u pozice objektu {$p["objekt"]}");
     assertTrue(empty($res["objekty"][1]["otoceno"]) && $res["objekty"][1]["x"] === 15.0, "Rotace: otoceno ze vstupu se ignoruje");
@@ -670,7 +674,7 @@ if (PHP_SAPI === 'cli') {
     assertSame([true, [0]], [$cli["json"]["pozice"][0]["otoceno"] ?? null, $cli["json"]["otocene_objekty"] ?? null], "CLI rotace: otoceno ve výstupu");
     assertSame(1, $spustCli('{"objekty":[{"x":179.5,"y":40,"z":10}]}')["code"], "CLI bez rotace: větší než podložka");
     assertSame(1, $spustCli('{"objekty":[{"x":10,"y":40,"z":10,"rotace":"ano"}]}')["code"], "CLI: rotace musí být true/false");
-    $cli = $spustCli(json_encode(["objekty" => [$lista], "options" => ["povolit_rotaci_vsem" => true]]));
+    $cli = $spustCli(json_encode(["objekty" => [$lista], "options" => ["povolit_rotaci_vsem" => true], "printer" => MINI_BEZ_SCHODU]));
     assertSame([0, 6], [$cli["code"], $cli["json"]["pocet_instanci"]], "CLI: options.povolit_rotaci_vsem");
 
     $get = ["objekty" => [["x" => "15", "y" => "100", "z" => "50", "instances" => ["d" => "max"], "rotace" => "1", "nazev" => "lišta"]]];
@@ -685,7 +689,9 @@ if (PHP_SAPI === 'cli') {
     assertSame([true, true, "15"], [$json["objekty"][0]["rotace"] ?? null, $json["objekty"][0]["otoceno"] ?? null, $json["objekty"][0]["x"]], "index.php JSON: objekty s volbou rotace, otoceno a původními rozměry");
     assertSame(true, $json["pozice"][0]["otoceno"], "index.php JSON: pozice otoceno");
     $json = json_decode($spustIndex(["povolit_rotaci_vsem" => "1", "format" => "json", "objekty" => [["x" => "15", "y" => "100", "z" => "50", "instances" => ["d" => "max"]]]]), true);
-    assertSame(6, $json["pocet_instanci"], "index.php: povolit_rotaci_vsem z GET");
+    $primoVychozi = (new SequentialPrintCalculator([], ["povolit_rotaci_vsem" => true]))->calculate([["x" => 15, "y" => 100, "z" => 50, "instances" => ["d" => "max"]]]);
+    assertSame($primoVychozi["pocet_instanci"], $json["pocet_instanci"], "index.php: povolit_rotaci_vsem z GET (jako přímý výpočet s výchozí tiskárnou)");
+    assertTrue($json["pocet_instanci"] > 1, "index.php: povolit_rotaci_vsem z GET umístí víc kusů");
     ok("Rotace v CLI (objekty[].rotace, options.povolit_rotaci_vsem) a v UI (vizualizace, tabulka pozic, JSON).");
 
     // --- Více podložek (vice_podlozek, max_podlozek) ---
@@ -717,8 +723,8 @@ if (PHP_SAPI === 'cli') {
 
     // a) Nevejde se na jednu podložku: bez volby 6 kusů a limit, s volbou 20 kusů na 4 podložkách bez kolize.
     $dlazdice = [["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 20], "nazev" => "dlaždice"]];
-    $jedna = (new SequentialPrintCalculator([], []))->calculate($dlazdice);
-    $vice = (new SequentialPrintCalculator([], ["vice_podlozek" => true]))->calculate($dlazdice);
+    $jedna = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, []))->calculate($dlazdice);
+    $vice = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["vice_podlozek" => true]))->calculate($dlazdice);
     assertSame([6, 1, "misto_y"], [$jedna["pocet_instanci"], $jedna["pocet_podlozek"], $jedna["limit"][0]["duvod"] ?? null], "Více podložek: bez volby jen 1 podložka a limit");
     assertSame([20, 4, []], [$vice["pocet_instanci"], $vice["pocet_podlozek"], $vice["limit"]], "Více podložek: 20 kusů na 4 podložkách, limit prázdný");
     assertSame([6, 6, 6, 2], array_column($vice["podlozky"], "pocet_instanci"), "Více podložek: kusy po podložkách");
@@ -764,7 +770,7 @@ if (PHP_SAPI === 'cli') {
     }
 
     // d) "max" jen na první podložce; strop max_podlozek.
-    $res = (new SequentialPrintCalculator([], ["vice_podlozek" => true]))->calculate([
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["vice_podlozek" => true]))->calculate([
         ["x" => 50, "y" => 50, "z" => 10, "instances" => ["d" => 10]],
         ["x" => 20, "y" => 20, "z" => 5, "instances" => ["d" => "max"]],
     ]);
@@ -772,15 +778,15 @@ if (PHP_SAPI === 'cli') {
     assertTrue($podlozkyMax === [] || $podlozkyMax === [1], "Více podložek: objekt max jen na 1. podložce");
     assertSame(10, count(array_filter($res["pozice"], function ($p) { return $p["objekt"] === 0; })), "Více podložek: přesný počet vedle max");
     $kontrolaPoPodlozkach($res, "Více podložek s max");
-    $res = (new SequentialPrintCalculator([], ["vice_podlozek" => true, "max_podlozek" => 2]))->calculate($dlazdice);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["vice_podlozek" => true, "max_podlozek" => 2]))->calculate($dlazdice);
     assertSame([2, 12, "max_podlozek", 12], [$res["pocet_podlozek"], $res["pocet_instanci"], $res["limit"][0]["duvod"] ?? null, $res["limit"][0]["umisteno"] ?? null], "Více podložek: strop max_podlozek");
     assertTrue(strpos($res["limit"][0]["popis"], "umístěno 12 z 20 na 2 podložkách") !== false, "Více podložek: popis limitu na stropu");
-    $res = (new SequentialPrintCalculator([], ["vice_podlozek" => true, "max_podlozek" => 999]))->calculate($dlazdice);
+    $res = (new SequentialPrintCalculator(MINI_BEZ_SCHODU, ["vice_podlozek" => true, "max_podlozek" => 999]))->calculate($dlazdice);
     assertSame(4, $res["pocet_podlozek"], "Více podložek: max_podlozek nad strop se omezí");
     ok("Více podložek: rozložení na 2+ podložky bez kolize, číslování po podložkách, max jen na 1. podložce, strop ({$pocetScenaru}× regrese).");
 
     // e) CLI a UI.
-    $cli = $spustCli(json_encode(["objekty" => $dlazdice, "options" => ["vice_podlozek" => true]]));
+    $cli = $spustCli(json_encode(["objekty" => $dlazdice, "options" => ["vice_podlozek" => true], "printer" => MINI_BEZ_SCHODU]));
     assertSame([0, 4, 20], [$cli["code"], $cli["json"]["pocet_podlozek"] ?? null, $cli["json"]["pocet_instanci"] ?? null], "CLI vice_podlozek (stderr: {$cli["err"]})");
     assertSame([2, 1, 7], [$cli["json"]["pozice"][6]["podlozka"], $cli["json"]["pozice"][6]["poradi"], $cli["json"]["pozice"][6]["poradi_celkem"]], "CLI vice_podlozek: pozice s podložkou");
     assertSame(1, $spustCli('{"objekty":[{"x":10,"y":10,"z":10}],"options":{"max_podlozek":0}}')["code"], "CLI: max_podlozek mimo rozsah");
@@ -799,16 +805,31 @@ if (PHP_SAPI === 'cli') {
     ok("Více podložek v CLI (options.vice_podlozek, max_podlozek) a v UI (záložky, tabulka pozic, JSON).");
 
     // --- Předvolby tiskáren (config/tiskarny.json) ---
-    $mini = ["x" => 180, "y" => 180, "z" => 180, "posun_zprava" => 1, "Xr" => 12, "Xl" => 36.5, "Yr" => 15.5, "Yl" => 15.5, "vodici_tyce_Z" => 21, "vodici_tyce_Y" => 17.4];
+    // Předvolba MINI: profil hlavy po výškách z oficiálního modelu PrusaSliceru (od 28. 11. 2026), základ = schod z = 0.
+    $mini = PredvolbyTiskaren::parametry("prusa_mini");
     assertSame("prusa_mini", PredvolbyTiskaren::vychoziId(), "Předvolby: výchozí je Prusa MINI");
-    assertSame($mini, PredvolbyTiskaren::parametry("prusa_mini"), "Předvolby: MINI má dosavadní změřené hodnoty");
+    assertSame([180, 180, 180, 1, 21, 17.4], [$mini["x"], $mini["y"], $mini["z"], $mini["posun_zprava"], $mini["vodici_tyce_Z"], $mini["vodici_tyce_Y"]], "Předvolby: MINI plocha a vodicí tyče");
+    $schodyMini = $mini["head_steps"] ?? [];
+    assertSame([0, 3, 5, 6.5, 9.5, 12, 13.5, 17, 20.5, 24], array_column($schodyMini, "z"), "Předvolba MINI: profil hlavy, výšky schodů");
+    assertSame([$mini["Xl"], $mini["Xr"], $mini["Yl"], $mini["Yr"]], [$schodyMini[0]["Xl"], $schodyMini[0]["Xr"], $schodyMini[0]["Yl"], $schodyMini[0]["Yr"]], "Předvolba MINI: základ = schod z = 0");
+    assertSame([39.0, 14.0, 29.5, 85.0], array_values(array_intersect_key(CollisionChecker::obalkaHlavy($mini, 100), array_flip(["Xl", "Xr", "Yl", "Yr"]))), "Předvolba MINI: obálka hlavy do 100 mm");
+    assertSame([33.5, 14.0, 25.0, 6.5], array_values(array_intersect_key(CollisionChecker::obalkaHlavy($mini, 5), array_flip(["Xl", "Xr", "Yl", "Yr"]))), "Předvolba MINI: obálka hlavy do 5 mm");
     assertSame($mini, SequentialPrintCalculator::vychoziTiskarna(), "Předvolby: výchozí tiskárna kalkulátoru = předvolba MINI");
+    // Vlastní rozměry hlavy bez vlastních schodů = hlava s těmi rozměry (schody předvolby se zahodí); s vlastními schody zůstanou.
+    assertTrue(!isset(PredvolbyTiskaren::sestav("prusa_mini", ["Yl" => 20])["head_steps"]), "Předvolby: vlastní Yl bez schodů zahodí schody předvolby");
+    assertSame(10, count(PredvolbyTiskaren::sestav("prusa_mini", ["x" => 170])["head_steps"] ?? []), "Předvolby: jiný parametr než hlava schody nechá");
+    assertSame([0], array_column(PredvolbyTiskaren::sestav("prusa_mini", ["Xl" => 20, "head_steps" => [["z" => 0, "Xl" => 20, "Xr" => 5, "Yl" => 5, "Yr" => 5]]])["head_steps"], "z"), "Předvolby: vlastní schody přepíšou schody předvolby");
+    $nizke = (new SequentialPrintCalculator([], []))->calculate([["x" => 20, "y" => 20, "z" => 4, "instances" => ["d" => "max"]]]);
+    $vysoke = (new SequentialPrintCalculator([], []))->calculate([["x" => 20, "y" => 20, "z" => 20, "instances" => ["d" => "max"]]]);
+    assertTrue($nizke["pocet_instanci"] > $vysoke["pocet_instanci"], "Předvolba MINI: nízkých kusů se vejde víc než vysokých ({$nizke["pocet_instanci"]} > {$vysoke["pocet_instanci"]})");
+    foreach ([$nizke, $vysoke] as $r) {
+        $nezavisle = (new CollisionChecker($r["printer"]))->check(CollisionChecker::kusyZVysledku($r["pozice"], $r["objekty"]));
+        assertSame(true, $nezavisle["ok"], "Předvolba MINI: rozmístění bez kolize (nezávislá kontrola)");
+    }
     $vstupMini = [["x" => 50, "y" => 50, "z" => 100, "instances" => ["d" => 3]], ["x" => 20, "y" => 30, "z" => 40, "instances" => ["d" => "max"]]];
     $sPredvolbou = (new SequentialPrintCalculator(PredvolbyTiskaren::sestav("prusa_mini"), []))->calculate($vstupMini);
     $sVychozi = (new SequentialPrintCalculator([], []))->calculate($vstupMini);
-    $sDrivejsi = (new SequentialPrintCalculator($mini, []))->calculate($vstupMini);
     assertSame(SequentialPrintCalculator::vystupApi($sVychozi), SequentialPrintCalculator::vystupApi($sPredvolbou), "Předvolby: MINI = výchozí tiskárna");
-    assertSame(SequentialPrintCalculator::vystupApi($sDrivejsi), SequentialPrintCalculator::vystupApi($sPredvolbou), "Předvolby: MINI = dosavadní hodnoty");
     assertSame(["Xl" => 12.0], array_intersect_key(PredvolbyTiskaren::sestav("prusa_mini", ["Xl" => 12.0]), ["Xl" => 1]), "Předvolby: vlastní hodnoty přepíšou předvolbu");
     $vyjimka = null;
     try { PredvolbyTiskaren::parametry("neexistuje"); } catch (InvalidArgumentException $e) { $vyjimka = $e->getMessage(); }
@@ -865,6 +886,7 @@ if (PHP_SAPI === 'cli') {
         $php .= '$_FILES = ' . var_export($soubory, true) . '; ';
         $php .= '$_POST = ' . var_export($post, true) . '; ';
         $php .= 'require_once ' . var_export($koren . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'Api.php', true) . '; ';
+
         $php .= 'Api::$surovyVstup = ' . var_export($telo, true) . '; ';
         $php .= 'register_shutdown_function(function () { fwrite(STDERR, "@@ODPOVED@@" . json_encode(Api::$odeslano === null ? null : ["status" => Api::$odeslano["status"], "hlavicky" => Api::$odeslano["hlavicky"]])); }); ';
         $php .= 'include ' . var_export($koren . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $endpoint), true) . ';';

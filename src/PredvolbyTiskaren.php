@@ -193,7 +193,21 @@ class PredvolbyTiskaren
      */
     public static function sestav(?string $id, array $printer = []): array
     {
-        $zaklad = self::parametry($id === null ? self::vychoziId() : $id);
-        return array_merge($zaklad, array_filter($printer, function ($v) { return $v !== null; }));
+        return self::prepis(self::parametry($id === null ? self::vychoziId() : $id), $printer);
+    }
+
+    /**
+     * Přepíše parametry předvolby vlastními hodnotami (null = nepřepisovat).
+     * Kdo zadá vlastní rozměry hlavy (Xl, Xr, Yl, Yr) bez vlastních head_steps, chce hlavu s těmi rozměry:
+     * schody předvolby se zahodí, jinak by kalkulátor vzal schody a vlastní rozměry tiše ignoroval.
+     */
+    public static function prepis(array $zaklad, array $printer): array
+    {
+        $printer = array_filter($printer, function ($v) { return $v !== null; });
+        $vysledek = array_merge($zaklad, $printer);
+        if (!array_key_exists('head_steps', $printer) && array_intersect_key($printer, array_flip(['Xl', 'Xr', 'Yl', 'Yr']))) {
+            unset($vysledek['head_steps']);
+        }
+        return $vysledek;
     }
 }

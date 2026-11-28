@@ -854,7 +854,7 @@ class SequentialPrintCalculator
     private function normalizePrinter(array $printer): array
     {
         // Chybějící hodnoty doplní výchozí tiskárna (vychoziTiskarna() = předvolba Prusa MINI).
-        $printer = array_merge(self::vychoziTiskarna(), array_filter($printer, function ($v) { return $v !== null; }));
+        $printer = PredvolbyTiskaren::prepis(self::vychoziTiskarna(), $printer);
         $x = (float)$printer['x'];
         $y = (float)$printer['y'];
         $z = (float)$printer['z'];
@@ -1080,6 +1080,9 @@ class SequentialPrintCalculator
 
                 // mezera v ose X závisí na směru tisku + obálce hlavy do výšky objektu
                 $XMezeraMeziInstancemi = ($this->printer['smer_X'] === 'zleva_doprava' ? $head['Xl'] : $head['Xr']);
+                // Mezera mezi řadami: nad dřívější řadou visí strana hlavy ve směru, odkud se tiskne
+                // (zepředu dozadu = přední strana Yl, zezadu dopředu = zadní Yr). Dřív vždy Yr, což vadilo jen při Yl ≠ Yr.
+                $YMezeraMeziRadami = ($this->printer['smer_Y'] === 'zepredu_dozadu' ? $head['Yl'] : $head['Yr']);
 
                 $zacalNovouRadu = false;
                 $posunHlavou = false; // posun kvůli hlavě (pro důvod limitu)
@@ -1091,9 +1094,9 @@ class SequentialPrintCalculator
                         $y1++;
                         $x1 = 1;
                         $this->posunX1 = 0.0;
-                        $this->posunY1 = (($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y']) > ($this->poziceHranyPrvnihoObjektuVRade + $head['Yr'])
+                        $this->posunY1 = (($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y']) > ($this->poziceHranyPrvnihoObjektuVRade + $YMezeraMeziRadami)
                             ? ($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y'])
-                            : ($this->poziceHranyPrvnihoObjektuVRade + $head['Yr']));
+                            : ($this->poziceHranyPrvnihoObjektuVRade + $YMezeraMeziRadami));
                         $zacalNovouRadu = true;
                     }
                     $ix = ($ox / 2.0) + $this->posunX1;
@@ -1103,9 +1106,9 @@ class SequentialPrintCalculator
                         $y1++;
                         $x1 = 1;
                         $this->posunX1 = 0.0;
-                        $this->posunY1 = (($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y']) > ($this->poziceHranyPrvnihoObjektuVRade + $head['Yr'])
+                        $this->posunY1 = (($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y']) > ($this->poziceHranyPrvnihoObjektuVRade + $YMezeraMeziRadami)
                             ? ($this->poziceHranyNejvzdalenejsihoObjektu - $this->printer['vodici_tyce_Y'])
-                            : ($this->poziceHranyPrvnihoObjektuVRade + $head['Yr']));
+                            : ($this->poziceHranyPrvnihoObjektuVRade + $YMezeraMeziRadami));
                         $zacalNovouRadu = true;
 
                         // TODO sjednotit / zpřesnit kolizní logiku – převzato z původního skriptu (omezujeme pouze pokud existuje 2. objekt v předchozí řadě)
@@ -1113,7 +1116,7 @@ class SequentialPrintCalculator
                             $pozicePraveHranyXDruhehoObjektu = $this->pos1[$p1][($y1 - 1)][2]['X'] + ($this->pos1[$p1][($y1 - 1)][2]['x'] / 2.0);
                             $poziceLeveHranyTohotoObjektu = $this->printer['x'] - $ox - $this->posunX1;
                             if ($pozicePraveHranyXDruhehoObjektu < ($poziceLeveHranyTohotoObjektu - $head['Xl'])) {
-                                $this->posunY1 = ($this->poziceHranyNejvzdalenejsihoObjektu + $head['Yr']);
+                                $this->posunY1 = ($this->poziceHranyNejvzdalenejsihoObjektu + $YMezeraMeziRadami);
                             }
                         }
                     }
