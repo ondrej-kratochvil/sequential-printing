@@ -59,6 +59,7 @@ Tento dokument shrnuje plánované úpravy aplikace podle aktuálně odsouhlasen
 
 ### B3. CLI
 - ~~**Výpočet z příkazové řádky** `bin/arrange.php` (JSON ze stdin nebo ze souboru, stejný výstup jako API, exit kódy 0/1/2)~~ hotovo.
+- ~~**Více souborů modelu a náhled z CLI**~~ hotovo: `--import` vícekrát i složka (objekty spojené do jednoho modelu, `sit` = index ve spojeném modelu, `ImportModelu::nactiVice()` / `spoj()`), v CLI bez limitu `IMPORT_MAX_MB`, `--nahled vystup.png|.svg` (podložka shora jako v UI, pořadí tisku a název, obrys sítě, soubor na podložku), testy; ověřeno na 7 STL zkušebních kroužků (2 podložky, nařezáno v PrusaSliceru).
 
 ## Milník C – API (bez DB jako default, DB jen pro auth pokud zapnuto)
 

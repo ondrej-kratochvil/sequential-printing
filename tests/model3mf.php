@@ -10,6 +10,7 @@
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'Api.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'UlozisteModelu.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'src' . DIRECTORY_SEPARATOR . 'NahledPodlozky.php';
 
 $maZip = class_exists('ZipArchive');
 $tmpTest = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sekvencni_tisk_test_' . bin2hex(random_bytes(4));
@@ -498,6 +499,92 @@ if ($maZip) {
     assertSame(1, $spustCli('{"objekty":[{"x":10,"y":10,"z":10}]}', ['-', '--export-3mf', $tmpTest . DIRECTORY_SEPARATOR . 'x.3mf'])['code'], 'CLI export bez rozšíření zip = chyba');
 }
 ok('CLI: --import, --export-3mf (i více podložek a --podlozka), chybné volby.');
+
+// --- CLI: více souborů (--import vícekrát i složka), export se sítěmi ze správných souborů, bez limitu IMPORT_MAX_MB ---
+$slozkaStl = $tmpTest . DIRECTORY_SEPARATOR . 'stl_slozka';
+mkdir($slozkaStl);
+file_put_contents($slozkaStl . DIRECTORY_SEPARATOR . 'b_velky.stl', $stlBinarni($kvadrTrojuhelniky(30, 8, 6)));
+file_put_contents($slozkaStl . DIRECTORY_SEPARATOR . 'a_maly.stl', $stlAscii($kvadrTrojuhelniky(10, 20, 5, 40, 40, 0)));
+file_put_contents($slozkaStl . DIRECTORY_SEPARATOR . 'poznamka.txt', 'není model');
+$velkyStl = $slozkaStl . DIRECTORY_SEPARATOR . 'b_velky.stl';
+$malyStl = $slozkaStl . DIRECTORY_SEPARATOR . 'a_maly.stl';
+
+$cli = $spustCli('', ['--import', $velkyStl, '--import=' . $malyStl]);
+assertSame([0, ['b_velky', 'a_maly'], [0, 1], [[30.0, 8.0, 6.0], [10.0, 20.0, 5.0]]], [
+    $cli['code'],
+    array_column($cli['json']['objekty'] ?? [], 'nazev'),
+    array_column($cli['json']['objekty'] ?? [], 'sit'),
+    array_map(function ($o) { return [(float)$o['x'], (float)$o['y'], (float)$o['z']]; }, $cli['json']['objekty'] ?? []),
+], "CLI --import 2×: objekty v pořadí zadání, sit = index ve spojeném modelu ({$cli['err']})");
+assertSame([['nazev' => 'b_velky.stl', 'typ' => 'stl', 'prvni_sit' => 0, 'pocet_objektu' => 1], ['nazev' => 'a_maly.stl', 'typ' => 'stl', 'prvni_sit' => 1, 'pocet_objektu' => 1]],
+    $cli['json']['soubory'] ?? null, 'CLI --import 2×: seznam souborů v souhrnu');
+assertSame(['b_velky.stl, a_maly.stl', 'stl'], [$cli['json']['soubor']['nazev'] ?? null, $cli['json']['soubor']['typ'] ?? null], 'CLI --import 2×: soubor = názvy souborů');
+$cli = $spustCli('', ['--import', $slozkaStl]);
+assertSame([0, ['a_maly', 'b_velky']], [$cli['code'], array_column($cli['json']['objekty'] ?? [], 'nazev')], 'CLI --import složka: *.stl seřazené podle názvu, jiné soubory vynechá');
+$prazdnaSlozka = $tmpTest . DIRECTORY_SEPARATOR . 'prazdna_slozka';
+mkdir($prazdnaSlozka);
+assertSame(1, $spustCli('', ['--import', $prazdnaSlozka])['code'], 'CLI --import prázdná složka = chyba');
+if ($maZip) {
+    $cli = $spustCli('', ['--import', $hlavni3mf, '--import', $malyStl]);
+    assertSame([0, ['Držák', 'Sestava', 'a_maly'], [0, 1, 2], 'vice'], [$cli['code'], array_column($cli['json']['objekty'] ?? [], 'nazev'), array_column($cli['json']['objekty'] ?? [], 'sit'), $cli['json']['soubor']['typ'] ?? null],
+        'CLI --import 3MF + STL: objekty obou souborů, typ vice');
+
+    // Export: každý kus má síť ze svého souboru (rozměry sítě v 3MF odpovídají názvu kusu).
+    $vystupVice = $tmpTest . DIRECTORY_SEPARATOR . 'vice_souboru.3mf';
+    $cli = $spustCli('{"objekty":[{"x":10,"y":20,"z":5,"instances":{"d":2},"sit":1,"nazev":"maly"},{"x":30,"y":8,"z":6,"instances":{"d":1},"sit":0,"nazev":"velky"}]}',
+        ['-', '--import', $velkyStl, '--import', $malyStl, '--export-3mf', $vystupVice]);
+    assertSame([0, 3], [$cli['code'], $cli['json']['pocet_instanci'] ?? null], "CLI 2× --import + --export-3mf: výpočet ({$cli['err']})");
+    $export = $nactiExport((string)file_get_contents($vystupVice));
+    $rozmerySiti = [];
+    foreach ($export['objekty'] as $objekt) {
+        $osy = [];
+        for ($osa = 0; $osa < 3; $osa++) {
+            $hodnoty = array_column($objekt['vrcholy'], $osa);
+            $osy[] = round(max($hodnoty) - min($hodnoty), 3);
+        }
+        $rozmerySiti[substr($objekt['nazev'], 3)][] = $osy;
+    }
+    assertSame(['maly' => [[10.0, 20.0, 5.0], [10.0, 20.0, 5.0]], 'velky' => [[30.0, 8.0, 6.0]]], (function ($r) { ksort($r); return $r; })($rozmerySiti),
+        'CLI export z více souborů: sítě ze správných souborů');
+}
+
+// Bez limitu velikosti: s IMPORT_MAX_MB pod velikostí souboru CLI soubor načte, API v1 ho odmítne (413).
+putenv('IMPORT_MAX_MB=0.0001');
+$cli = $spustCli('', ['--import', $velkyStl]);
+putenv('IMPORT_MAX_MB');
+assertSame([0, 'b_velky'], [$cli['code'], $cli['json']['objekty'][0]['nazev'] ?? null], "CLI: limit IMPORT_MAX_MB pro vlastní soubory neplatí ({$cli['err']})");
+$chybaV1($spustEndpoint('api/v1/import.php', 'POST', [], (string)file_get_contents($velkyStl), ['API_REQUIRE_KEY' => '0', 'IMPORT_MAX_MB' => '0.0001']), 413, 'soubor_prilis_velky', 'API v1 import: limit IMPORT_MAX_MB dál platí');
+ok('CLI: --import vícekrát i složka (pořadí, sit ve spojeném modelu), export se sítěmi ze správných souborů, bez limitu IMPORT_MAX_MB (API ho drží).');
+
+// --- CLI --nahled: obrázek podložky shora (PNG přes GD, SVG), soubor na podložku ---
+$vicePodlozek = '{"objekty":[{"x":60,"y":60,"z":10,"instances":{"d":8},"nazev":"kostka"}],"options":{"vice_podlozek":true}}';
+$ocekavanaSirka = (int)ceil(179 * 4) + 48;
+$ocekavanaVyska = (int)ceil(180 * 4) + 48 + 34 + 26;
+if (NahledPodlozky::umiPng()) {
+    $cli = $spustCli($vicePodlozek, ['-', '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'nahled.png']);
+    $pocetPodlozekNahledu = (int)($cli['json']['pocet_podlozek'] ?? 0);
+    assertTrue($cli['code'] === 0 && $pocetPodlozekNahledu > 1, "CLI --nahled bez importu: výpočet více podložek ({$cli['err']})");
+    for ($p = 1; $p <= $pocetPodlozekNahledu; $p++) {
+        $info = @getimagesize($tmpTest . DIRECTORY_SEPARATOR . "nahled_podlozka_{$p}.png");
+        assertSame([$ocekavanaSirka, $ocekavanaVyska, IMAGETYPE_PNG], $info ? [$info[0], $info[1], $info[2]] : null, "CLI --nahled: PNG podložky {$p} (rozměry podle podložky 179×180 mm)");
+    }
+    assertTrue(!is_file($tmpTest . DIRECTORY_SEPARATOR . 'nahled.png'), 'CLI --nahled více podložek: bez souboru bez čísla podložky');
+    $cli = $spustCli($vicePodlozek, ['-', '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'druha_nahled.png', '--podlozka', '2']);
+    assertTrue($cli['code'] === 0 && is_file($tmpTest . DIRECTORY_SEPARATOR . 'druha_nahled.png'), 'CLI --nahled --podlozka 2: jeden soubor');
+    // Kus z importované sítě: obdélník i obrys sítě; jedna podložka = soubor přesně podle --nahled.
+    $cli = $spustCli('', ['--import', $velkyStl, '--import', $malyStl, '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'site.png']);
+    $info = @getimagesize($tmpTest . DIRECTORY_SEPARATOR . 'site.png');
+    assertTrue($cli['code'] === 0 && $info !== false && $info[0] === $ocekavanaSirka, "CLI --import + --nahled: PNG jedné podložky ({$cli['err']})");
+} else {
+    assertSame(1, $spustCli($vicePodlozek, ['-', '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'nahled.png'])['code'], 'CLI --nahled PNG bez rozšíření gd = chyba');
+}
+$cli = $spustCli($vicePodlozek, ['-', '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'nahled.svg', '--podlozka', '1']);
+$svg = @simplexml_load_file($tmpTest . DIRECTORY_SEPARATOR . 'nahled.svg');
+assertTrue($cli['code'] === 0 && $svg !== false && (int)$svg['width'] === $ocekavanaSirka && (int)$svg['height'] === $ocekavanaVyska, "CLI --nahled .svg: platné SVG s rozměry podložky ({$cli['err']})");
+$texty = array_map('strval', $svg->xpath('//*[local-name()="text"]') ?: []);
+assertTrue(in_array('1', $texty, true) && in_array('kostka', $texty, true), 'CLI --nahled .svg: pořadí tisku a název kusu');
+assertSame(1, $spustCli($vicePodlozek, ['-', '--nahled', $tmpTest . DIRECTORY_SEPARATOR . 'x.png', '--podlozka', '9'])['code'], 'CLI --nahled: neexistující podložka = chyba');
+ok('CLI --nahled: PNG/SVG na podložku (i --podlozka), kvádry ze vstupu i sítě z importu.');
 
 // --- Volitelně PrusaSlicer: export jde nařezat a G-code tiskne objekty v pořadí tisku ---
 $prusaSlicer = getenv('PRUSASLICER_CLI') ?: 'C:\\Program Files\\Prusa3D\\PrusaSlicer\\prusa-slicer-console.exe';
