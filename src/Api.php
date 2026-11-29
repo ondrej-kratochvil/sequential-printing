@@ -252,15 +252,25 @@ class Api
      */
     public static function export(array $vstup, bool $zDotazu, ?array $soubor, ?int $podlozka): array
     {
-        $model = null;
-        if ($soubor !== null) {
-            $model = ImportModelu::nacti($soubor['cesta'], $soubor['nazev'], true);
-            if (!isset($vstup['objekty'])) $vstup['objekty'] = ImportModelu::objektyProVstup($model);
-        }
+        $model = $soubor !== null ? ImportModelu::nacti($soubor['cesta'], $soubor['nazev'], true) : null;
+        return self::exportModelu($vstup, $zDotazu, $model, $podlozka);
+    }
+
+    /**
+     * Výpočet + export 3MF nad už načteným modelem (export() a CLI, které načítá víc souborů bez limitu velikosti).
+     *
+     * @param array|null $model ImportModelu::nacti(..., true) nebo nactiVice(..., true), nebo null (jen kvádry).
+     * @return array jako export() a navíc 'objekty' (ověřené objekty vstupu, klíč = `pozice[].objekt`).
+     * @throws ApiChyba
+     */
+    public static function exportModelu(array $vstup, bool $zDotazu, ?array $model, ?int $podlozka): array
+    {
+        if ($model !== null && !isset($vstup['objekty'])) $vstup['objekty'] = ImportModelu::objektyProVstup($model);
         $overeno = VstupVypoctu::over($vstup, $zDotazu);
         $vysledek = self::vypocet($overeno);
         $export = Export3mf::zVysledku($vysledek, $overeno['objekty'], $model, $podlozka);
         $export['vysledek'] = $vysledek;
+        $export['objekty'] = $overeno['objekty'];
         $export['hlavicky'] = [
             'X-Pocet-Kusu' => (string)$vysledek['pocet_instanci'],
             'X-Pocet-Podlozek' => (string)$vysledek['pocet_podlozek'],

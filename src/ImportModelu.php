@@ -17,8 +17,12 @@
  * Komponenty (<components>, i s p:path do jiného souboru v balíčku) se spojí do jedné sítě. Jednotky modelu
  * (unit) se převedou na mm. STL: jeden objekt, název z názvu souboru, 1 instance.
  *
+ * Více souborů (CLI): nactiVice() načte soubory po jednom a spoj() je spojí do jednoho modelu, objekty v pořadí souborů;
+ * `sit` = index objektu ve spojeném modelu, spojený model má navíc 'soubory' (který soubor dal které objekty).
+ *
  * Chyby jsou ApiChyba (formát API v1): 413 soubor_prilis_velky, 415 nepodporovany_soubor, 400 neplatny_soubor,
- * 500 chybi_zip (PHP bez rozšíření zip). Limity: IMPORT_MAX_MB (výchozí 50) a IMPORT_MAX_ROZBALENO_MB (500).
+ * 500 chybi_zip (PHP bez rozšíření zip). Limity: IMPORT_MAX_MB (výchozí 50, chrání web a API před velkými uploady;
+ * CLI ho u vlastních souborů vypíná parametrem $bezLimitu) a IMPORT_MAX_ROZBALENO_MB (500, platí vždy).
  *
  * Kompatibilita: PHP 7.4+ (bez Composeru), 3MF potřebuje rozšíření zip (ZipArchive) a xmlreader.
  */
@@ -69,15 +73,16 @@ class ImportModelu
      * Načte 3MF nebo STL ze souboru na disku. Typ se pozná podle obsahu (3MF je ZIP), ne podle přípony.
      *
      * @param bool $sTrojuhelniky Načíst i trojúhelníky (pro export). Bez nich jen vrcholy na rozměry (méně paměti).
+     * @param bool $bezLimitu Bez limitu IMPORT_MAX_MB (CLI čte vlastní soubory, limit chrání web před velkými uploady).
      * @throws ApiChyba
      */
-    public static function nacti(string $cesta, string $nazevSouboru, bool $sTrojuhelniky = false): array
+    public static function nacti(string $cesta, string $nazevSouboru, bool $sTrojuhelniky = false, bool $bezLimitu = false): array
     {
         if (!is_file($cesta) || !is_readable($cesta)) {
             throw new ApiChyba(400, 'chybi_soubor', 'Soubor s modelem nejde přečíst.');
         }
         $velikost = (int)filesize($cesta);
-        self::overVelikost($velikost);
+        if (!$bezLimitu) self::overVelikost($velikost);
         if ($velikost === 0) throw new ApiChyba(400, 'neplatny_soubor', 'Soubor je prázdný.', ['duvod' => 'prazdny']);
 
         $zacatek = (string)file_get_contents($cesta, false, null, 0, 4);
@@ -92,6 +97,45 @@ class ImportModelu
         }
         $model['soubor'] = $nazevSouboru;
         return $model;
+    }
+
+    /**
+     * Načte víc souborů a spojí je do jednoho modelu (spoj()). Jeden soubor = stejný výsledek jako nacti().
+     *
+     * @param array $soubory [['cesta' => soubor na disku, 'nazev' => název souboru], ...] v pořadí, ve kterém se mají objekty spojit.
+     * @throws ApiChyba
+     */
+    public static function nactiVice(array $soubory, bool $sTrojuhelniky = false, bool $bezLimitu = false): array
+    {
+        $modely = [];
+        foreach ($soubory as $soubor) {
+            $modely[] = self::nacti($soubor['cesta'], $soubor['nazev'], $sTrojuhelniky, $bezLimitu);
+        }
+        return count($modely) === 1 ? $modely[0] : self::spoj($modely);
+    }
+
+    /**
+     * Spojí načtené modely (výsledky nacti()) do jednoho: objekty za sebou v pořadí modelů, takže `sit` = index objektu
+     * ve spojeném modelu. 'soubor' = názvy souborů oddělené čárkou, 'typ' = společný typ, nebo 'vice' u různých typů,
+     * 'soubory' = [['nazev', 'typ', 'prvni_sit', 'pocet_objektu'], ...], varování mají na začátku název souboru.
+     */
+    public static function spoj(array $modely): array
+    {
+        $objekty = $varovani = $soubory = $nazvy = $typy = [];
+        foreach ($modely as $model) {
+            $soubory[] = ['nazev' => $model['soubor'], 'typ' => $model['typ'], 'prvni_sit' => count($objekty), 'pocet_objektu' => count($model['objekty'])];
+            foreach ($model['objekty'] as $objekt) $objekty[] = $objekt;
+            foreach ($model['varovani'] as $text) $varovani[] = "{$model['soubor']}: {$text}";
+            $nazvy[] = $model['soubor'];
+            $typy[$model['typ']] = true;
+        }
+        return [
+            'typ' => count($typy) === 1 ? (string)array_key_first($typy) : 'vice',
+            'soubor' => implode(', ', $nazvy),
+            'objekty' => $objekty,
+            'varovani' => $varovani,
+            'soubory' => $soubory,
+        ];
     }
 
     /** 413, když je soubor větší než limit. */
@@ -145,12 +189,14 @@ class ImportModelu
                 'pocet_vrcholu' => $objekt['sit']['pocet_vrcholu'],
             ];
         }
-        return [
+        $souhrn = [
             'objekty' => self::objektyProVstup($model),
             'soubor' => ['nazev' => $model['soubor'], 'typ' => $model['typ']],
             'modely' => $modely,
             'varovani' => $model['varovani'],
         ];
+        if (isset($model['soubory'])) $souhrn['soubory'] = $model['soubory'];
+        return $souhrn;
     }
 
     /** Zaokrouhlení na setiny nahoru; šum float32 (do 0,00001 mm) se zanedbá. */
