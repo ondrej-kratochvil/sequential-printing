@@ -114,14 +114,36 @@ for ($i = 0; $i < count($argumenty); $i++) {
 }
 if (count($pozicni) > 1) chybnyVstup('zadej nejvýš jeden vstupní soubor.');
 
-// Soubory modelu v pořadí zadání; složka = její *.stl a *.3mf seřazené podle názvu.
+/**
+ * Je 3MF export této aplikace? (metadata Application = "Sekvencni tisk" na začátku 3D/3dmodel.model, viz Export3mf).
+ * Při importu složky se takové soubory vynechají, aby se do vstupu nepřimíchaly dřívější výsledky rozmístění.
+ */
+function jeExportAplikace(string $cesta): bool
+{
+    if (!class_exists('ZipArchive')) return false;
+    $zip = new ZipArchive();
+    if ($zip->open($cesta) !== true) return false;
+    $proud = $zip->getStream('3D/3dmodel.model');
+    $zacatek = $proud ? (string)fread($proud, 4096) : '';
+    if ($proud) fclose($proud);
+    $zip->close();
+    return strpos($zacatek, '<metadata name="Application">Sekvencni tisk</metadata>') !== false;
+}
+
+// Soubory modelu v pořadí zadání; složka = její *.stl a *.3mf seřazené podle názvu, bez 3MF exportů této aplikace.
 $soubory = [];
 foreach ($importy as $cesta) {
     if (is_dir($cesta)) {
         $vSlozce = [];
         foreach ((array)scandir($cesta) as $polozka) {
             $plna = rtrim($cesta, '/\\') . DIRECTORY_SEPARATOR . $polozka;
-            if (preg_match('/\.(stl|3mf)$/i', (string)$polozka) && is_file($plna)) $vSlozce[$polozka] = $plna;
+            if (!preg_match('/\.(stl|3mf)$/i', (string)$polozka) || !is_file($plna)) continue;
+            if (preg_match('/\.3mf$/i', (string)$polozka) && jeExportAplikace($plna)) {
+                fwrite(STDERR, "Vynecháno (export Sekvenčního tisku): {$polozka}
+");
+                continue;
+            }
+            $vSlozce[$polozka] = $plna;
         }
         if (empty($vSlozce)) chybnyVstup("ve složce '{$cesta}' není žádný soubor .stl ani .3mf.");
         uksort($vSlozce, 'strnatcasecmp');

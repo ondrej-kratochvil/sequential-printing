@@ -546,6 +546,15 @@ if ($maZip) {
     }
     assertSame(['maly' => [[10.0, 20.0, 5.0], [10.0, 20.0, 5.0]], 'velky' => [[30.0, 8.0, 6.0]]], (function ($r) { ksort($r); return $r; })($rozmerySiti),
         'CLI export z více souborů: sítě ze správných souborů');
+
+    // Složka s dřívějším exportem aplikace: export se vynechá, ostatní 3MF a STL zůstanou.
+    copy($vystupVice, $slozkaStl . DIRECTORY_SEPARATOR . 'c_vysledek.3mf');
+    copy($hlavni3mf, $slozkaStl . DIRECTORY_SEPARATOR . 'd_model.3mf');
+    $cli = $spustCli('', ['--import', $slozkaStl]);
+    unlink($slozkaStl . DIRECTORY_SEPARATOR . 'c_vysledek.3mf');
+    unlink($slozkaStl . DIRECTORY_SEPARATOR . 'd_model.3mf');
+    assertSame([0, ['a_maly', 'b_velky', 'Držák', 'Sestava'], true], [$cli['code'], array_column($cli['json']['objekty'] ?? [], 'nazev'),
+        strpos($cli['err'], 'Vynecháno (export Sekvenčního tisku): c_vysledek.3mf') !== false], "CLI --import složka: 3MF export aplikace vynechá ({$cli['err']})");
 }
 
 // Bez limitu velikosti: s IMPORT_MAX_MB pod velikostí souboru CLI soubor načte, API v1 ho odmítne (413).
