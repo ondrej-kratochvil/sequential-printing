@@ -1,0 +1,13 @@
+parameters:
+    level: 5
+    phpVersion: 80200
+    paths:
+        - index.php
+        - ucet.php
+        - api.php
+        - api_keys.php
+        - api
+        - bin
+        - src
+        - tests/zabezpeceni.php
+        - tests/kour.php

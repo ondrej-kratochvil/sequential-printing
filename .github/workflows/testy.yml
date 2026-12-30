@@ -1,0 +1,68 @@
+name: Testy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testy:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.4']
+    services:
+      db:
+        image: mariadb:11.8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MARIADB_DATABASE: sekvencni_tisk_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      TEST_BEZ_PRUSASLICERU: '1'
+      TEST_DB_DSN: mysql:host=127.0.0.1;port=3306;dbname=sekvencni_tisk_test;charset=utf8mb4
+      TEST_DB_USER: root
+      TEST_DB_PASS: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: zip, gd, mbstring, pdo_mysql, xmlreader, simplexml
+          ini-values: error_reporting=-1, display_errors=1
+          coverage: none
+          tools: phpstan:1.12.27
+      - name: Syntaxe
+        run: git ls-files -z '*.php' | xargs -0 -n1 php -l
+      - name: PHPStan
+        run: phpstan analyse -c phpstan.neon --memory-limit=1G --no-progress
+      - name: Schéma databáze
+        run: mysql -h127.0.0.1 -uroot sekvencni_tisk_test < db/schema.sql
+      - name: Hlavní testy
+        run: php tests/run.php
+      - name: Kontrola vstupů, limity a náhodná zadání
+        run: php tests/zabezpeceni.php
+      - name: Kouřový test stránek bez databáze
+        run: php tests/kour.php
+      - name: Kouřový test stránek s databází
+        env:
+          DB_DSN: ${{ env.TEST_DB_DSN }}
+          DB_USER: root
+          DB_PASS: ''
+        run: php tests/kour.php
