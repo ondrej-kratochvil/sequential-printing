@@ -185,7 +185,7 @@ foreach ([false, true] as $obraceneY) {
             }
             $hotove[$p['podlozka']][] = $k;
         }
-        if (!$v['kontrola_kolizi']['ok']) $spatne = $spatne ?: 'kontrola kolizí hlásí kolizi';
+        if ($spatne === '' && !$v['kontrola_kolizi']['ok']) $spatne = 'kontrola kolizí hlásí kolizi';
         if ($spatne !== '') $spatne .= ': ' . json_encode(['printer' => $tiskarna, 'objekty' => $objekty, 'options' => $nastaveni]);
     }
 }

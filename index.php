@@ -1981,33 +1981,6 @@ if (!empty($chyby_v_rozmerech)) {
 	print_r($chyby_v_rozmerech);
 }
 
-if (false and !empty($objekty)) {
-?>
-		<table>
-			<tr>
-				<th>ID objektu</th>
-				<th>x</th>
-				<th>y</th>
-				<th>z</th>
-				<th>Požadovaný počet instancí</th>
-				<th>Výsledný počet instancí</th>
-			</tr>
-<?php
-	foreach ($objekty as $id => $objekt) {
-		$id_objektu = $id + 1;
-		echo '<tr>';
-		echo '<td>'.$id_objektu.'</td>';
-		echo '<td>'.format_cislo($objekt["x"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.format_cislo($objekt["y"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.format_cislo($objekt["z"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.$objekt["instances"]["d"].'</td>';
-		echo '<td>'.$pocet_instanci_objektu[$id_objektu].'</td>';
-		echo '</tr>';
-	}
-?>
-    </table>
-<?php
-}
 if ($text_nad_tabulkou) {
 ?>
 		<div class="card" style="margin-top: 14px;" data-has-result="1">
