@@ -1,0 +1,9 @@
+# Místní nastavení a přihlašovací údaje (nikdy do repozitáře)
+*.local.json
+*.local.php
+.env
+.env.*
+!.env.example
+/vendor/
+/node_modules/
+*.log
