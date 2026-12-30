@@ -6,6 +6,8 @@
  * Kompatibilita: PHP 7.4+ (bez Composeru).
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'Hlavicky.php';
+
 class StrankaUctu
 {
     /** Položky navigace účtu: stránka => [popis, ikona, jen pro admina]. */
@@ -67,8 +69,7 @@ class StrankaUctu
     {
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-        header('X-Frame-Options: DENY');
-        header('Referrer-Policy: same-origin');
+        Hlavicky::odesli(true);
         echo '<!DOCTYPE html>' . "\n" . '<html lang="cs"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />';
         echo '<title>' . self::h($titulek) . ' | Sekvenční tisk</title><style>' . self::styly() . '</style></head><body>';
         echo '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute; overflow:hidden;" aria-hidden="true" focusable="false">';
