@@ -21,6 +21,12 @@ class VstupVypoctu
     /** Číselné parametry tiskárny, které musí být kladné (tisková plocha). */
     private const KLADNE_PARAMETRY = ['x', 'y', 'z'];
 
+    /** Nejvyšší počet objektů v jednom požadavku na web a API (CLI bez stropu). */
+    public const MAXIMALNI_POCET_OBJEKTU_WEB = 200;
+
+    /** @var int|null Strop počtu objektů, null = bez stropu (CLI). API ho nastavuje v Api::obsluz(). */
+    public static $maxObjektu = null;
+
     /**
      * Ověří vstup a vrátí hodnoty připravené pro kalkulátor.
      *
@@ -69,14 +75,24 @@ class VstupVypoctu
                 if (!is_array($hodnota)) {
                     $pridej('printer.head_steps', "'printer.head_steps' musí být pole.");
                     $tiskarnaOk = false;
+                    continue;
+                }
+                foreach (self::chybySchodu($hodnota) as $chyba) {
+                    $pridej($chyba['pole'], $chyba['zprava']);
+                    $tiskarnaOk = false;
                 }
                 continue;
             }
-            if (!is_numeric($hodnota)) {
+            if ($hodnota === null) continue; // null = nepřepisovat předvolbu (PredvolbyTiskaren::prepis())
+            if (!is_numeric($hodnota) || !is_finite((float)$hodnota)) {
                 $pridej("printer.{$klic}", "'printer.{$klic}' musí být číslo.");
                 $tiskarnaOk = false;
             } elseif (in_array($klic, self::KLADNE_PARAMETRY, true) && (float)$hodnota <= 0) {
                 $pridej("printer.{$klic}", "'printer.{$klic}' musí být kladné číslo.");
+                $tiskarnaOk = false;
+            } elseif (in_array($klic, PredvolbyTiskaren::POVINNE_PARAMETRY, true) && (float)$hodnota < 0) {
+                // Záporný rozměr hlavy nebo tyčí by kontrolu kolizí vypnul, výsledek by tvrdil „bez kolize“.
+                $pridej("printer.{$klic}", "'printer.{$klic}' nesmí být záporné číslo.");
                 $tiskarnaOk = false;
             }
         }
@@ -116,12 +132,20 @@ class VstupVypoctu
             // GET z UI posílá objekty[0], objekty[1] …; klíče tam zůstanou (jako v UI).
             $pridej('objekty', "'objekty' musí být pole (seznam), ne objekt.");
             $objekty = [];
+        } elseif (self::$maxObjektu !== null && count($objekty) > self::$maxObjektu) {
+            $pridej('objekty', 'objektů může být nejvýš ' . self::$maxObjektu . ' (zadáno ' . count($objekty) . ').');
+            $objekty = [];
         }
         $plocha = $tiskarna !== null ? PredvolbyTiskaren::plocha($tiskarna) : null;
 
         foreach ($objekty as $i => $objekt) {
             $cislo = is_int($i) ? $i + 1 : $i;
             $pole = "objekty[{$i}]";
+            if (!is_int($i) || $i < 0) {
+                // Kus se k objektu přiřazuje číslem, s jiným klíčem by ho kontrola kolizí nenašla.
+                $pridej('objekty', "klíč objektu '{$i}' musí být celé číslo >= 0 (objekty[0], objekty[1] …).");
+                continue;
+            }
             if (!is_array($objekt)) {
                 $pridej($pole, "objekt {$cislo} musí být objekt s x, y, z.");
                 continue;
@@ -191,6 +215,38 @@ class VstupVypoctu
             'options' => $options,
             'objekty' => $objekty,
         ];
+    }
+
+    /**
+     * Chyby profilu hlavy (printer.head_steps): každý schod musí mít z, Xl, Xr, Yl a Yr (i ve tvaru z_mm, xl, xl_mm).
+     * Chybějící rozměr by výpočet vzal jako 0, tedy menší hlavu, a kolizi by nenašel.
+     *
+     * @return array [['pole' => text, 'zprava' => text], ...]
+     */
+    private static function chybySchodu(array $schody): array
+    {
+        $chyby = [];
+        foreach ($schody as $i => $schod) {
+            $pole = "printer.head_steps[{$i}]";
+            if (!is_array($schod)) {
+                $chyby[] = ['pole' => $pole, 'zprava' => "'{$pole}' musí být objekt s klíči z, Xl, Xr, Yl, Yr."];
+                continue;
+            }
+            foreach (['z' => ['z', 'z_mm'], 'Xl' => ['xl', 'xl_mm', 'Xl'], 'Xr' => ['xr', 'xr_mm', 'Xr'], 'Yl' => ['yl', 'yl_mm', 'Yl'], 'Yr' => ['yr', 'yr_mm', 'Yr']] as $nazev => $klice) {
+                $hodnota = null;
+                foreach ($klice as $klic) {
+                    if (isset($schod[$klic])) {
+                        $hodnota = $schod[$klic];
+                        break;
+                    }
+                }
+                if (is_string($hodnota)) $hodnota = str_replace(',', '.', $hodnota);
+                if (!is_numeric($hodnota) || !is_finite((float)$hodnota) || (float)$hodnota < 0) {
+                    $chyby[] = ['pole' => "{$pole}.{$nazev}", 'zprava' => "'{$pole}.{$nazev}' musí být číslo >= 0."];
+                }
+            }
+        }
+        return $chyby;
     }
 
     /** Chyba 404 pro neznámou předvolbu tiskárny (API v1 arrange i printers). */
