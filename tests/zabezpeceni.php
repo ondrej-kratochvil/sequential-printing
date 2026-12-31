@@ -122,10 +122,40 @@ if (class_exists('ZipArchive')) {
         '3D/a.model' => $dil,
     ]);
     over(chyba3mf($soucet) === '413 soubor_prilis_velky', 'limit rozbalení platí pro součet souborů v 3MF');
+    // Údaj o velikosti v ZIPu nesouhlasí s obsahem.
+    $hlavicka = zip3mf($tmp . '/hlavicka.3mf', ['3D/3dmodel.model' => $model('<!--' . str_repeat('x', 20000) . '-->', "<object id=\"1\">{$sit}</object>", '<item objectid="1"/>')]);
+    $data = (string)file_get_contents($hlavicka);
+    $data = substr_replace($data, pack('V', 100), 22, 4);
+    $data = substr_replace($data, pack('V', 100), (int)strpos($data, "PK\x01\x02") + 24, 4);
+    file_put_contents($hlavicka, $data);
+    over(chyba3mf($hlavicka) === '413 soubor_prilis_velky', 'limit rozbalení platí pro skutečnou velikost, ne pro údaj v ZIPu');
     putenv('IMPORT_MAX_ROZBALENO_MB');
     over(chyba3mf($soucet) === '', 'totéž 3MF s výchozím limitem projde');
+
+    $polozky = zip3mf($tmp . '/polozky.3mf', ['3D/3dmodel.model' => $model('', "<object id=\"1\">{$sit}</object>", str_repeat('<item objectid="1"/>', 20001))]);
+    over(chyba3mf($polozky) === '413 soubor_prilis_velky', 'počet položek v 3MF má strop');
+    $polozky = zip3mf($tmp . '/polozky.3mf', ['3D/3dmodel.model' => $model('', "<object id=\"1\">{$sit}</object>", str_repeat('<item objectid="1"/>', 500))]);
+    over(chyba3mf($polozky) === '', '500 položek v 3MF projde');
+
+    foreach (['všechny vrcholy' => ['"0"', '"10"'], 'jeden rozměr' => ['x="10"']] as $popis => $hledat) {
+        $vadna = str_replace($hledat, array_map(function (string $h): string { return $h[0] === 'x' ? 'x="1e999"' : '"1e999"'; }, $hledat), explode('<triangles>', $sit)[0]) . '<triangles>' . explode('<triangles>', $sit)[1];
+        $nekonecno = zip3mf($tmp . '/nekonecno.3mf', ['3D/3dmodel.model' => $model('', "<object id=\"1\">{$vadna}</object>", '<item objectid="1"/>')]);
+        over(chyba3mf($nekonecno) === '400 neplatny_soubor', "3MF s nekonečnou souřadnicí je chyba ({$popis})");
+    }
+    $transform = zip3mf($tmp . '/transform.3mf', ['3D/3dmodel.model' => $model('', "<object id=\"1\">{$sit}</object><object id=\"2\"><components><component objectid=\"1\" transform=\"1e300 0 0 0 1 0 0 0 1 0 0 0\"/></components></object>", '<item objectid="2" transform="0 0 0 0 1 0 0 0 1 0 0 0"/>')]);
+    over(chyba3mf($transform) === '400 neplatny_soubor', '3MF s transformací mimo rozsah čísel je chyba');
 } else {
     echo "OK: 3MF PŘESKOČENO (PHP bez rozšíření zip).\n";
+}
+
+// --- STL: souřadnice musí být konečná čísla
+$stl = $tmp . '/nekonecno.stl';
+file_put_contents($stl, "solid a\nfacet normal 0 0 0\nouter loop\n" . str_repeat("vertex 1e999 1e999 1e999\n", 3) . "endloop\nendfacet\nendsolid\n");
+try {
+    ImportModelu::nacti($stl, 'nekonecno.stl');
+    over(false, 'ASCII STL s nekonečnou souřadnicí je chyba');
+} catch (ApiChyba $e) {
+    over($e->kod === 'neplatny_soubor', 'ASCII STL s nekonečnou souřadnicí je chyba');
 }
 
 // --- Úložiště modelů: strop velikosti maže nejstarší
