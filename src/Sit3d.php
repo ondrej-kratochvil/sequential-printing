@@ -102,6 +102,7 @@ class Sit3d
 
     /**
      * Ohraničující kvádr vrcholů po transformaci: ['min' => [x, y, z], 'max' => [x, y, z]], prázdná síť = null.
+     * Nekonečná nebo nečíselná souřadnice = všechny meze NAN (porovnání by ji jinak tiše vynechalo).
      */
     public static function ohraniceni(string $vrcholy, int $pocet, ?array $matice = null): ?array
     {
@@ -109,6 +110,7 @@ class Sit3d
         $min = [INF, INF, INF];
         $max = [-INF, -INF, -INF];
         $jednotkova = $matice === null || self::jeJednotkova($matice);
+        $soucet = 0.0;
         for ($od = 0; $od < $pocet; $od += self::DAVKA) {
             $n = min(self::DAVKA, $pocet - $od);
             $v = array_values(unpack('g' . ($n * 3), $vrcholy, $od * 12));
@@ -120,6 +122,7 @@ class Sit3d
                     $y = $matice[3] * $v[$i] + $matice[4] * $v[$i + 1] + $matice[5] * $v[$i + 2] + $matice[10];
                     $z = $matice[6] * $v[$i] + $matice[7] * $v[$i + 1] + $matice[8] * $v[$i + 2] + $matice[11];
                 }
+                $soucet += $x + $y + $z;
                 if ($x < $min[0]) $min[0] = $x;
                 if ($y < $min[1]) $min[1] = $y;
                 if ($z < $min[2]) $min[2] = $z;
@@ -128,6 +131,7 @@ class Sit3d
                 if ($z > $max[2]) $max[2] = $z;
             }
         }
+        if (!is_finite($soucet)) return ['min' => [NAN, NAN, NAN], 'max' => [NAN, NAN, NAN]];
         return ['min' => $min, 'max' => $max];
     }
 

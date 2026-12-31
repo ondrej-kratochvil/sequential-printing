@@ -42,8 +42,11 @@ class ImportModelu
     /** Největší hloubka vnoření komponent (ochrana proti cyklu). */
     private const MAX_HLOUBKA_KOMPONENT = 5;
 
-    /** Kolik odkazů na objekty (item a component) se při spojování sítí jednoho 3MF nejvýš rozbalí. */
+    /** Kolik odkazů na objekty (item a component) se při spojování sítí jednoho 3MF nejvýš rozbalí. Víc jich nesmí být ani v souboru. */
     private const MAX_ROZBALENYCH_ODKAZU = 20000;
+
+    /** Největší Metadata/Slic3r_PE_model.config, který se čte (bajty). Načítá se celý do paměti. */
+    private const MAX_KONFIGURACE = 8 * 1048576;
 
     /** @var int Rozbalené odkazy při spojování sítí právě čteného 3MF. */
     private static $rozbalenoOdkazu = 0;
@@ -247,7 +250,7 @@ class ImportModelu
                         throw new ApiChyba(400, 'neplatny_soubor', "V 3MF chybí soubor '{$vnitrni}'.", ['duvod' => 'chybi_model', 'soubor' => $vnitrni]);
                     }
                     // Limit platí pro součet všech souborů modelu v balíčku.
-                    $rozbaleno += $stat['size'];
+                    $rozbaleno += self::skutecnaVelikost($zip, $vnitrni, self::maxRozbaleno() - $rozbaleno);
                     if ($rozbaleno > self::maxRozbaleno()) {
                         throw new ApiChyba(413, 'soubor_prilis_velky', "Soubor '{$vnitrni}' a předchozí modely v 3MF mají po rozbalení " . round($rozbaleno / 1048576) . ' MB, limit je ' . round(self::maxRozbaleno() / 1048576) . ' MB (IMPORT_MAX_ROZBALENO_MB).', [
                             'velikost' => $rozbaleno,
@@ -323,16 +326,43 @@ class ImportModelu
                 'pocet' => count($skupina['matice']),
                 'sit' => $sit,
                 'matice' => $matice,
-                'rozmery' => [
-                    'x' => $ohraniceni['max'][0] - $ohraniceni['min'][0],
-                    'y' => $ohraniceni['max'][1] - $ohraniceni['min'][1],
-                    'z' => $ohraniceni['max'][2] - $ohraniceni['min'][2],
-                ],
+                'rozmery' => self::rozmery($ohraniceni),
                 'metadata' => $prusa !== null ? $prusa['metadata'] : [],
                 'objemy' => $objemy,
             ];
         }
         return ['objekty' => $objekty, 'varovani' => $varovani];
+    }
+
+    /**
+     * Velikost souboru v ZIPu po rozbalení. Počítá se čtením, údaj v hlavičce ZIPu nemusí souhlasit s obsahem.
+     * Čtení skončí hned po překročení $limit.
+     */
+    private static function skutecnaVelikost(ZipArchive $zip, string $vnitrni, int $limit): int
+    {
+        $proud = $zip->getStream($vnitrni);
+        if ($proud === false) {
+            throw new ApiChyba(400, 'neplatny_soubor', "Soubor '{$vnitrni}' v 3MF nejde rozbalit.", ['duvod' => 'zip', 'soubor' => $vnitrni]);
+        }
+        $velikost = 0;
+        while ($velikost <= $limit) {
+            $cast = @fread($proud, 1048576);
+            if ($cast === false || $cast === '') break;
+            $velikost += strlen($cast);
+        }
+        fclose($proud);
+        return $velikost;
+    }
+
+    /** Rozměry z ohraničení; nekonečná nebo nečíselná souřadnice je chyba. */
+    private static function rozmery(array $ohraniceni): array
+    {
+        $rozmery = [];
+        foreach (['x', 'y', 'z'] as $i => $osa) {
+            $rozmery[$osa] = $ohraniceni['max'][$i] - $ohraniceni['min'][$i];
+            if (!is_finite($rozmery[$osa])) throw new ApiChyba(400, 'neplatny_soubor', 'Model obsahuje neplatnou souřadnici.', ['duvod' => 'cislo']);
+        }
+        return $rozmery;
     }
 
     /** Chyba: komponenty by se rozbalily do příliš velké sítě. */
@@ -386,6 +416,7 @@ class ImportModelu
         $jednotka = 1.0;
         $objekty = [];
         $polozky = [];
+        $odkazu = 0;
         $aktualni = null;
         $vSiti = false;
         $vrcholy = $trojuhelniky = '';
@@ -426,6 +457,7 @@ class ImportModelu
                     case 'object':
                         $id = (string)$r->getAttribute('id');
                         if ($id === '') throw $chyba('objekt bez atributu id.');
+                        if (count($objekty) >= self::MAX_ROZBALENYCH_ODKAZU) throw self::prilisSlozity();
                         $objekty[$id] = ['nazev' => (string)$r->getAttribute('name'), 'sit' => null, 'komponenty' => [], 'ma_komponenty' => false];
                         $aktualni = $r->isEmptyElement ? null : $id;
                         break;
@@ -461,10 +493,12 @@ class ImportModelu
                         break;
                     case 'component':
                         if ($aktualni === null) break;
+                        if (++$odkazu > self::MAX_ROZBALENYCH_ODKAZU) throw self::prilisSlozity();
                         $objekty[$aktualni]['ma_komponenty'] = true;
                         $objekty[$aktualni]['komponenty'][] = self::odkaz($r, $jednotka, $chyba);
                         break;
                     case 'item':
+                        if (++$odkazu > self::MAX_ROZBALENYCH_ODKAZU) throw self::prilisSlozity();
                         $polozky[] = self::odkaz($r, $jednotka, $chyba);
                         break;
                 }
@@ -537,7 +571,7 @@ class ImportModelu
     private static function ctiKonfiguraciPrusaSliceru(ZipArchive $zip): array
     {
         $stat = $zip->statName('Metadata/Slic3r_PE_model.config');
-        if ($stat === false || $stat['size'] > 64 * 1048576) return [];
+        if ($stat === false || $stat['size'] > self::MAX_KONFIGURACE) return [];
         $obsah = $zip->getFromName('Metadata/Slic3r_PE_model.config');
         if (!is_string($obsah) || $obsah === '') return [];
         $xml = @simplexml_load_string($obsah, 'SimpleXMLElement', LIBXML_NONET);
@@ -606,11 +640,7 @@ class ImportModelu
                 'pocet' => 1,
                 'sit' => $sit,
                 'matice' => Sit3d::jednotkova(),
-                'rozmery' => [
-                    'x' => $ohraniceni['max'][0] - $ohraniceni['min'][0],
-                    'y' => $ohraniceni['max'][1] - $ohraniceni['min'][1],
-                    'z' => $ohraniceni['max'][2] - $ohraniceni['min'][2],
-                ],
+                'rozmery' => self::rozmery($ohraniceni),
                 'metadata' => [],
                 'objemy' => [],
             ]],
