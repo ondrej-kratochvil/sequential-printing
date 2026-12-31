@@ -16,6 +16,15 @@ TEST_DB_DSN='mysql:host=127.0.0.1;port=3307;dbname=sekvencni_tisk_test;charset=u
 
 Účty a projekty (`tests/ucty.php`) se bez DB testují jen ve validaci a v tom, že UI bez `DB_DSN` účty neukazuje; s `TEST_DB_DSN` test na testovací DB nejdřív spustí migrace (`bin/migrace.php`, idempotentní), pak ověří registraci, přihlášení, omezení pokusů, projekty a `api/v1/projects.php` a založené uživatele i pokusy smaže.
 
+Kontrola vstupů, limity a náhodná zadání ověřená nezávisle na kontrole kolizí: `php tests/zabezpeceni.php`. Kouřový test všech stránek přes vestavěný server PHP (stav, celá stránka, žádné hlášky PHP): `php tests/kour.php [port]`; s env `DB_DSN`, `DB_USER`, `DB_PASS` projde i registraci a stránky účtu (jen proti testovací DB). Statická analýza: `phpstan analyse -c phpstan.neon`. Všechno na PHP 8.2 a 8.4 spouští GitHub Actions (`.github/workflows/testy.yml`) u každého PR a po sloučení do `main`; nic se nenasazuje.
+
+## Provoz na serveru
+
+- Z webu jsou dostupné jen `index.php`, `ucet.php`, `api/` a odpovědi 410 na `api.php` a `api_keys.php`. Složky `src`, `config`, `db`, `bin`, `tests` a dokumentaci zavírají soubory `.htaccess` (Apache, `AllowOverride All`); na jiném serveru je nutné totéž nastavit ručně.
+- `.user.ini` (PHP přes CGI/FastCGI) vypíná výpis chyb do stránky. Hlavičky (CSP, `nosniff`, zákaz vložení do rámu, HSTS na HTTPS) posílá `src/Hlavicky.php`.
+- Web a API přijmou nejvýš 200 objektů v jednom zadání (CLI bez stropu). Dočasné modely z importu zaberou nejvýš `IMPORT_MAX_ULOZISTE_MB` (výchozí 1000), pak se mažou nejstarší.
+- Místní přístupy patří do `*.local.json` nebo `.env`, obojí je v `.gitignore`.
+
 ## Nastavení v UI (GET parametry)
 
 - **Počet instancí**: lze zadat číslem, nebo použít `max` (např. `objekty[0][instances][d]=max`).

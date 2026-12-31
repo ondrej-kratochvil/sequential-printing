@@ -20,6 +20,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'VstupVypoctu.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'SequentialPrintCalculator.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ImportModelu.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'Export3mf.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'Hlavicky.php';
 
 class Api
 {
@@ -206,6 +207,7 @@ class Api
             }
             throw new ApiChyba($e->statusCode, $e->kod, $e->getMessage(), $details, $hlavicky);
         } catch (Throwable $e) {
+            error_log('Sekvenční tisk: ověření API klíče selhalo: ' . $e->getMessage());
             throw new ApiChyba(500, 'chyba_overeni', 'Chyba při ověření API klíče.');
         }
         if (!empty($auth['rate_limit'])) {
@@ -286,6 +288,7 @@ class Api
         self::$odeslano = ['status' => $status, 'hlavicky' => $hlavicky, 'telo' => $telo];
         if (!headers_sent()) {
             http_response_code($status);
+            Hlavicky::odesli(false);
             foreach ($hlavicky as $nazev => $hodnota) header($nazev . ': ' . $hodnota);
         }
         $json = json_encode($telo, self::JSON_PRIZNAKY);
@@ -307,6 +310,7 @@ class Api
         self::$odeslano = ['status' => 200, 'hlavicky' => $hlavicky, 'telo' => null, 'soubor' => ['nazev' => $nazev, 'velikost' => strlen($obsah)]];
         if (!headers_sent()) {
             http_response_code(200);
+            Hlavicky::odesli(false);
             foreach ($hlavicky as $n => $hodnota) header($n . ': ' . $hodnota);
         }
         echo $obsah;
@@ -325,11 +329,13 @@ class Api
      */
     public static function obsluz(callable $obsluha): void
     {
+        VstupVypoctu::$maxObjektu = VstupVypoctu::MAXIMALNI_POCET_OBJEKTU_WEB;
         try {
             $obsluha();
         } catch (ApiChyba $e) {
             self::odeslatChybu($e);
         } catch (Throwable $e) {
+            error_log('Sekvenční tisk: chyba API: ' . get_class($e) . ': ' . $e->getMessage() . ' v ' . $e->getFile() . ':' . $e->getLine());
             self::odeslatChybu(new ApiChyba(500, 'interni_chyba', 'Interní chyba serveru.'));
         }
     }

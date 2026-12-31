@@ -1,0 +1,33 @@
+parameters:
+    level: 5
+    phpVersion: 80200
+    treatPhpDocTypesAsCertain: false
+    # Funkce, které vypíšou chybu a skončí (exit).
+    earlyTerminatingFunctionCalls:
+        - chybnyVstup
+        - chybaApi
+    paths:
+        - index.php
+        - ucet.php
+        - api.php
+        - api_keys.php
+        - api
+        - bin
+        - src
+        - tests/zabezpeceni.php
+        - tests/kour.php
+    ignoreErrors:
+        # Export 3MF: $vysledek jde do funkce referencí a vzniká až při výpočtu, PHPStan to přes referenci nesleduje.
+        -
+            message: '#(Variable \$vysledek in isset\(\)|Result of \|\| is always true|Unreachable statement)#'
+            path: index.php
+        # isset() a !== '' u nečistého vstupu: porovnání s null je tam jen pro jistotu.
+        -
+            message: '#Strict comparison using === between mixed and null#'
+            paths:
+                - src/Export3mf.php
+                - src/NahledPodlozky.php
+        # $chyb mění funkce over() přes global.
+        -
+            message: '#Else branch is unreachable#'
+            path: tests/zabezpeceni.php

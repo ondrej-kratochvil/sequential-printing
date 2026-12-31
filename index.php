@@ -8,6 +8,7 @@ require_once __DIR__ . "/src/UlozisteModelu.php";
 require_once __DIR__ . "/src/Relace.php";
 require_once __DIR__ . "/src/Projekty.php";
 require_once __DIR__ . "/src/Ucty.php";
+require_once __DIR__ . "/src/Hlavicky.php";
 
 /* Import modelu 3MF/STL z UI (POST multipart, pole soubor): soubor se uloží pod náhodný token (UlozisteModelu),
    odpověď JSON = objekty pro formulář + token; chyby ve formátu API v1. Bez DB a bez API klíče (UI funguje bez DB). */
@@ -92,31 +93,6 @@ function format_cislo($cislo, $oddelit_tisice = false, $pocet_desetinnych_mist =
   return $zformatovane_cislo;
 }
 
-function array_msort($array, $cols) {
-	$colarr = array();
-	foreach ($cols as $col => $order) {
-		$colarr[$col] = array();
-		foreach ($array as $k => $row) {
-			$colarr[$col]['_'.$k] = strtolower($row[$col]);
-		}
-	}
-	$eval = 'array_multisort(';
-	foreach ($cols as $col => $order) {
-		$eval .= '$colarr[\''.$col.'\'],'.$order.',';
-	}
-	$eval = substr($eval,0,-1).');';
-	eval($eval);
-	$ret = array();
-	foreach ($colarr as $col => $arr) {
-		foreach ($arr as $k => $v) {
-			$k = substr($k,1);
-			if (!isset($ret[$k])) $ret[$k] = $array[$k];
-			$ret[$k][$col] = $array[$k][$col];
-		}
-	}
-	return $ret;
-}
-
 /* Účty (jen s DB): session se obnoví, jen když prohlížeč už cookie má (anonymní návštěva bez cookie i bez DB).
    Bez DB_DSN se v UI nic z účtů nezobrazí a vše ostatní funguje jako dřív. */
 $ucty_zapnute = Relace::dbZapnuta();
@@ -178,9 +154,13 @@ $objekty = [];
 if (isset($_GET["objekty"]) && is_array($_GET["objekty"]) && !empty($_GET["objekty"])) {
 	$objekty = $_GET["objekty"];
 		foreach ($objekty as $key => $objekt) {
-		if (!is_array($objekt)) {
+		// Klíč objektu je jeho pořadí (objekty[0], objekty[1] …), jiný klíč výpočet neumí přiřadit ke kusu.
+		if (!is_array($objekt) || !is_int($key) || $key < 0) {
 			unset($objekty[$key]);
 			continue;
+		}
+		if (isset($objekt["instances"]) && !is_array($objekt["instances"])) {
+			unset($objekt["instances"], $objekty[$key]["instances"]);
 		}
 		foreach ($objekt as $key1 => $hodnota) {
 			// Desetinná čárka jen u čísel, název objektu nechat beze změny.
@@ -191,6 +171,11 @@ if (isset($_GET["objekty"]) && is_array($_GET["objekty"]) && !empty($_GET["objek
 		if (isset($objekty[$key]["y"])) $objekty[$key]["y"] = normalize_input_2dp($objekty[$key]["y"]);
 		if (isset($objekty[$key]["z"])) $objekty[$key]["z"] = normalize_input_2dp($objekty[$key]["z"]);
 	}
+}
+
+// Strop počtu objektů pro web (výpočet je veřejný a jeho délka roste s počtem objektů).
+if (count($objekty) > VstupVypoctu::MAXIMALNI_POCET_OBJEKTU_WEB && $chyba_tiskarny === "") {
+	$chyba_tiskarny = "Příliš mnoho objektů (".count($objekty)."), nejvýš ".VstupVypoctu::MAXIMALNI_POCET_OBJEKTU_WEB.". Výpočet neproběhl.";
 }
 
 /* Výpočet */
@@ -278,6 +263,7 @@ if (!empty($objekty) && $chyba_tiskarny === "") {
 /* JSON výstup (pro API / integrace) */
 if (isset($_GET["format"]) && $_GET["format"] === "json") {
 	header("Content-Type: application/json; charset=UTF-8");
+	Hlavicky::odesli(false);
 	if ($chyba_tiskarny !== "") {
 		if (PHP_SAPI !== "cli") http_response_code(400);
 		echo json_encode(["error" => $chyba_tiskarny], JSON_UNESCAPED_UNICODE);
@@ -360,6 +346,7 @@ header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
 header("Cache-Control: post-check=0, pre-check=0", false);
 header("Pragma: no-cache");
 header("Expires: 0");
+Hlavicky::odesli(true);
 
 /* Vypsání HTML */
 ?>
@@ -369,8 +356,7 @@ header("Expires: 0");
     <title>Sekvenční tisk</title>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<?php $APP_VERSION = (string)@filemtime(__FILE__); ?>
-		<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.4/jquery.min.js?v=<?php echo htmlspecialchars($APP_VERSION, ENT_QUOTES, "UTF-8");?>"></script>
+		<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.4/jquery.min.js" integrity="sha384-UG8ao2jwOWB7/oDdObZc6ItJmwUkR/PfMyt9Qs5AwX7PsnYn1CRKCTWyncPTWvaS" crossorigin="anonymous"></script>
 		<script>
 			id_objektu = -1;
 			// JSON_HEX_*: název objektu je uživatelský text - nesmí ukončit <script> ani nic vložit do HTML.
@@ -1995,33 +1981,6 @@ if (!empty($chyby_v_rozmerech)) {
 	print_r($chyby_v_rozmerech);
 }
 
-if (false and !empty($objekty)) {
-?>
-		<table>
-			<tr>
-				<th>ID objektu</th>
-				<th>x</th>
-				<th>y</th>
-				<th>z</th>
-				<th>Požadovaný počet instancí</th>
-				<th>Výsledný počet instancí</th>
-			</tr>
-<?php
-	foreach ($objekty as $id => $objekt) {
-		$id_objektu = $id + 1;
-		echo '<tr>';
-		echo '<td>'.$id_objektu.'</td>';
-		echo '<td>'.format_cislo($objekt["x"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.format_cislo($objekt["y"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.format_cislo($objekt["z"], false, 2).'&nbsp;mm</td>';
-		echo '<td>'.$objekt["instances"]["d"].'</td>';
-		echo '<td>'.$pocet_instanci_objektu[$id_objektu].'</td>';
-		echo '</tr>';
-	}
-?>
-    </table>
-<?php
-}
 if ($text_nad_tabulkou) {
 ?>
 		<div class="card" style="margin-top: 14px;" data-has-result="1">

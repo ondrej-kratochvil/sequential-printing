@@ -307,7 +307,7 @@ if ($stranka === 'prihlaseni' || $stranka === 'registrace') {
 }
 
 // Tiskárny (D3): přehled vlastních tiskáren.
-$popis_stavu = function (array $t) use ($h): string {
+$popis_stavu = function (array $t): string {
     $stav = TiskarnyDb::stav($t);
     if ($stav === 'schvaleno') return '<span class="stitek ok">schválená</span>';
     if ($stav === 'navrzeno') return '<span class="stitek ceka">čeká na schválení</span>';

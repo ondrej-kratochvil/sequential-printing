@@ -1,0 +1,20 @@
+# Z webu jsou dostupné jen stránky aplikace a api/. Složky src, config, db, bin a tests mají vlastní .htaccess.
+
+# Soubory a složky začínající tečkou (.git, .env, .user.ini, .github …), dokumentace, SQL a zálohy.
+<IfModule mod_alias.c>
+    RedirectMatch 404 "/\.(?!well-known(/|$))"
+</IfModule>
+<FilesMatch "(\.(md|sql|log|bak|old|orig|ini|neon|lock)|~)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Bez výpisu obsahu složek.
+<IfModule mod_autoindex.c>
+    IndexIgnore *
+</IfModule>

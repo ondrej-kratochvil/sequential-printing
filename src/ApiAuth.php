@@ -51,7 +51,7 @@ class ApiAuth
 
     private static function extractKey(): ?string
     {
-        // Preferuj header, query param jen pro debugging.
+        // Jen z hlavičky: klíč v URL by končil v logu serveru a v historii prohlížeče.
         $headers = self::getAllHeadersLower();
 
         if (isset($headers['authorization'])) {
@@ -63,10 +63,6 @@ class ApiAuth
 
         if (isset($headers['x-api-key'])) {
             return trim($headers['x-api-key']);
-        }
-
-        if (isset($_GET['api_key'])) {
-            return trim((string)$_GET['api_key']);
         }
 
         return null;
@@ -145,6 +141,10 @@ class ApiAuth
         $stmt->execute([$apiKeyId, $windowStart]);
         $row = $stmt->fetch();
         $cnt = $row ? (int)$row['cnt'] : 1;
+        // První požadavek v novém okně: stará okna klíče už nejsou potřeba (tabulka by rostla bez konce).
+        if ($cnt === 1) {
+            $pdo->prepare('DELETE FROM api_key_rate_limits WHERE api_key_id = ? AND window_start_ts < ?')->execute([$apiKeyId, $windowStart]);
+        }
 
         if ($cnt > $perMin) {
             $retry = self::sekundDoDalsihoOkna($ted);

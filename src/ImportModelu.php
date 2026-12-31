@@ -42,6 +42,15 @@ class ImportModelu
     /** Největší hloubka vnoření komponent (ochrana proti cyklu). */
     private const MAX_HLOUBKA_KOMPONENT = 5;
 
+    /** Kolik odkazů na objekty (item a component) se při spojování sítí jednoho 3MF nejvýš rozbalí. */
+    private const MAX_ROZBALENYCH_ODKAZU = 20000;
+
+    /** @var int Rozbalené odkazy při spojování sítí právě čteného 3MF. */
+    private static $rozbalenoOdkazu = 0;
+
+    /** @var int Bajty vrcholů a trojúhelníků spojených sítí právě čteného 3MF. */
+    private static $rozbalenoBajtu = 0;
+
     private const NS_PRODUCTION = 'http://schemas.microsoft.com/3dmanufacturing/production/2015/06';
 
     /** Převod jednotek 3MF na mm. */
@@ -228,16 +237,20 @@ class ImportModelu
         try {
             $hlavni = self::hlavniModel($zip);
             $soubory = [];
-            $nactiSoubor = function (string $vnitrni) use (&$soubory, $zip, $cesta, $sTrojuhelniky): array {
+            $rozbaleno = 0;
+            self::$rozbalenoOdkazu = self::$rozbalenoBajtu = 0;
+            $nactiSoubor = function (string $vnitrni) use (&$soubory, &$rozbaleno, $zip, $cesta, $sTrojuhelniky): array {
                 $vnitrni = ltrim($vnitrni, '/');
                 if (!isset($soubory[$vnitrni])) {
                     $stat = $zip->statName($vnitrni);
                     if ($stat === false) {
                         throw new ApiChyba(400, 'neplatny_soubor', "V 3MF chybí soubor '{$vnitrni}'.", ['duvod' => 'chybi_model', 'soubor' => $vnitrni]);
                     }
-                    if ($stat['size'] > self::maxRozbaleno()) {
-                        throw new ApiChyba(413, 'soubor_prilis_velky', "Soubor '{$vnitrni}' má po rozbalení " . round($stat['size'] / 1048576) . ' MB, limit je ' . round(self::maxRozbaleno() / 1048576) . ' MB (IMPORT_MAX_ROZBALENO_MB).', [
-                            'velikost' => $stat['size'],
+                    // Limit platí pro součet všech souborů modelu v balíčku.
+                    $rozbaleno += $stat['size'];
+                    if ($rozbaleno > self::maxRozbaleno()) {
+                        throw new ApiChyba(413, 'soubor_prilis_velky', "Soubor '{$vnitrni}' a předchozí modely v 3MF mají po rozbalení " . round($rozbaleno / 1048576) . ' MB, limit je ' . round(self::maxRozbaleno() / 1048576) . ' MB (IMPORT_MAX_ROZBALENO_MB).', [
+                            'velikost' => $rozbaleno,
                             'limit' => self::maxRozbaleno(),
                         ]);
                     }
@@ -322,6 +335,12 @@ class ImportModelu
         return ['objekty' => $objekty, 'varovani' => $varovani];
     }
 
+    /** Chyba: komponenty by se rozbalily do příliš velké sítě. */
+    private static function prilisSlozity(): ApiChyba
+    {
+        return new ApiChyba(413, 'soubor_prilis_velky', 'Model v 3MF je po spojení komponent příliš velký.', ['limit' => self::maxRozbaleno()]);
+    }
+
     /** Chyba, když PHP nemá rozšíření zip. */
     public static function chybiZip(): ApiChyba
     {
@@ -331,8 +350,9 @@ class ImportModelu
     /** Cesta k hlavnímu modelu podle _rels/.rels (výchozí 3D/3dmodel.model). */
     private static function hlavniModel(ZipArchive $zip): string
     {
-        $rels = $zip->getFromName('_rels/.rels');
-        if (is_string($rels) && strlen($rels) < 1048576) {
+        $stat = $zip->statName('_rels/.rels');
+        $rels = ($stat !== false && $stat['size'] < 1048576) ? $zip->getFromName('_rels/.rels', 1048576) : false;
+        if (is_string($rels)) {
             $xml = @simplexml_load_string($rels, 'SimpleXMLElement', LIBXML_NONET);
             if ($xml !== false) {
                 foreach ($xml->children() as $vztah) {
@@ -378,6 +398,8 @@ class ImportModelu
                 $ok = @$r->read();
                 if (!$ok) break;
                 $typ = $r->nodeType;
+                // 3MF DTD zakazuje; bez něj nejde nadefinovat entity.
+                if ($typ === XMLReader::DOC_TYPE) throw $chyba('DOCTYPE není v 3MF povolený.');
                 if ($typ === XMLReader::END_ELEMENT) {
                     if ($r->localName === 'mesh' && $vSiti) {
                         if (!empty($davkaV)) { $vrcholy .= pack('g*', ...$davkaV); $davkaV = []; }
@@ -479,6 +501,7 @@ class ImportModelu
         if ($hloubka > self::MAX_HLOUBKA_KOMPONENT) {
             throw new ApiChyba(400, 'neplatny_soubor', 'Komponenty v 3MF jsou vnořené příliš hluboko (nebo cyklus).', ['duvod' => 'komponenty']);
         }
+        if (++self::$rozbalenoOdkazu > self::MAX_ROZBALENYCH_ODKAZU) throw self::prilisSlozity();
         $model = $nactiSoubor($soubor);
         if (!isset($model['objekty'][$id])) {
             throw new ApiChyba(400, 'neplatny_soubor', "Komponenta odkazuje na neexistující objekt {$id}.", ['duvod' => 'chybi_objekt', 'objectid' => $id]);
@@ -486,6 +509,9 @@ class ImportModelu
         $objekt = $model['objekty'][$id];
         if ($objekt['sit'] !== null) {
             $sit = $objekt['sit'];
+            // Stejná síť přes mnoho komponent se kopíruje pokaždé znovu, limit proto platí i pro součet kopií.
+            self::$rozbalenoBajtu += strlen($sit['vrcholy']) + strlen((string)$sit['trojuhelniky']);
+            if (self::$rozbalenoBajtu > self::maxRozbaleno()) throw self::prilisSlozity();
             $sit['vrcholy'] = Sit3d::transformujVrcholy($sit['vrcholy'], $sit['pocet_vrcholu'], $matice);
             return $sit;
         }
